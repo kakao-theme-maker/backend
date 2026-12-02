@@ -5,10 +5,12 @@ import com.komentum.global.dto.CustomUserDetails;
 import com.komentum.user.dto.PasswordChangeRequsetDto;
 import com.komentum.user.dto.UserBirthUpdateDto;
 import com.komentum.user.dto.UserGenderUpdateDto;
-import com.komentum.user.dto.UserNameUpdateDto;
+import com.komentum.user.dto.UserProfileUpdateDto;
+import com.komentum.user.dto.UserPublicResponseDto;
 import com.komentum.user.dto.UserResponseDto;
 import com.komentum.user.service.UserAuthService;
 import com.komentum.user.service.UserService;
+import io.swagger.v3.oas.annotations.Hidden;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
@@ -39,10 +41,10 @@ public class UserController {
   // 유저 정보 조회
   @GetMapping("")
   @Operation(summary = "사용자의 공개 ID(UUID)를 기반으로 사용자 정보를 조회한다")
-  public ResponseEntity<CustomResponse<UserResponseDto>> getUserByPublicId(
+  public ResponseEntity<CustomResponse<UserPublicResponseDto>> getUserByPublicId(
       @RequestParam String userPublicID) {
     try {
-      UserResponseDto user = userService.getUserByPublicId(userPublicID);
+      UserPublicResponseDto user = userService.getPublicUserByPublicId(userPublicID);
       // 유저 조회 성공
       return ResponseEntity.ok(CustomResponse.ok(user));
     } catch (RuntimeException e) {
@@ -71,13 +73,13 @@ public class UserController {
     return ResponseEntity.ok("success");
   }
 
-  // 유저 이름 수정
-  @PatchMapping("/me/name")
-  @Operation(summary = "현재 사용자의 이름을 수정한다")
-  public ResponseEntity<CustomResponse<UserResponseDto>> updateUserName(
-      @Valid @RequestBody UserNameUpdateDto updateDto,
+  // 유저 프로필 수정
+  @PatchMapping("/me")
+  @Operation(summary = "현재 사용자의 이름과 한줄소개를 수정한다")
+  public ResponseEntity<CustomResponse<UserResponseDto>> updateUserProfile(
+      @Valid @RequestBody UserProfileUpdateDto updateDto,
       @AuthenticationPrincipal CustomUserDetails userDetails) {
-    UserResponseDto updatedUser = userService.updateUserName(
+    UserResponseDto updatedUser = userService.updateUserProfile(
         userDetails.getPublicUserId(), updateDto);
     return ResponseEntity.ok(CustomResponse.ok(updatedUser));
   }
@@ -94,6 +96,7 @@ public class UserController {
   }
 
   // 유저 성별 수정
+  @Hidden
   @PatchMapping("/me/gender")
   @Operation(summary = "현재 사용자의 성별을 수정한다")
   public ResponseEntity<CustomResponse<UserResponseDto>> updateUserGender(
@@ -105,6 +108,7 @@ public class UserController {
   }
 
   // 유저 생년월일 수정
+  @Hidden
   @PatchMapping("/me/birth")
   @Operation(summary = "현재 사용자의 생년월일을 수정한다")
   public ResponseEntity<CustomResponse<UserResponseDto>> updateUserBirth(

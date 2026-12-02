@@ -1,20 +1,24 @@
 package com.komentum.theme.build.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import com.komentum.designcomponent.enums.Platform;
 import com.komentum.global.dto.CustomUserDetails;
+import com.komentum.global.exception.ResourceNotFoundException;
 import com.komentum.global.security.UserRole;
+import com.komentum.global.utils.FileManager;
 import com.komentum.test.fixture.theme.ThemeBuildFixture;
 import com.komentum.test.fixture.user.UserFixture;
 import com.komentum.theme.build.domain.ThemeBuildJob;
 import com.komentum.theme.build.domain.ThemeBuildStatus;
 import com.komentum.theme.build.dto.ThemeBuildStartResponse;
+import com.komentum.theme.build.dto.ThemeDownloadResponse;
 import com.komentum.theme.build.repository.ThemeBuildJobRepository;
 import com.komentum.theme.core.domain.ThemeComponent;
 import com.komentum.theme.core.repository.ThemeComponentRepository;
@@ -22,6 +26,7 @@ import com.komentum.theme.core.service.ThemeManageService;
 import com.komentum.user.domain.User;
 import com.komentum.user.repository.UserRepository;
 import jakarta.persistence.EntityManager;
+import java.time.LocalDateTime;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -62,6 +67,10 @@ class ThemeBuildServiceTest {
   private PlatformTransactionManager transactionManager;
   @Autowired
   private EntityManager entityManager;
+  @Autowired
+  private ThemeBuildStateService themeBuildStateService;
+  @MockitoBean
+  private FileManager fileManager;
 
   @MockitoBean
   private ThemeBuildExecutionService themeBuildExecutionService;
@@ -73,7 +82,7 @@ class ThemeBuildServiceTest {
   void setUp() {
     owner = userRepository.save(
         UserFixture.user("theme-build-service-owner@test.com", UserRole.USER));
-    theme = themeComponentRepository.save(ThemeBuildFixture.theme(owner.getUserEmail()));
+    theme = themeComponentRepository.save(ThemeBuildFixture.theme(owner));
     authenticate(owner);
   }
 
@@ -182,6 +191,57 @@ class ThemeBuildServiceTest {
     } finally {
       executor.shutdownNow();
     }
+  }
+
+  @Test
+  @DisplayName("완료된 빌드가 있으면 FileManager로 생성한 다운로드 URL을 반환한다")
+  void getDownloadUrl_returnsCreatedUrl() {
+    // given
+    ThemeBuildJob build = themeBuildJobRepository.saveAndFlush(
+        ThemeBuildJob.createRunning(theme, Platform.ANDROID));
+    String fileName = "theme-download-test.apk";
+    String downloadUrl = "https://objectstorage.example.com/theme-download-par";
+    themeBuildStateService.markSuccess(build.getBuildId(), fileName, LocalDateTime.now());
+    given(fileManager.createThemePackageDownloadUrl(fileName)).willReturn(downloadUrl);
+    // when
+    ThemeDownloadResponse response = themeBuildService.getDownloadUrl(
+        theme.getThemeComponentId(), Platform.ANDROID);
+    // then
+    assertThat(response.downloadUrl()).isEqualTo(downloadUrl);
+    verify(fileManager).createThemePackageDownloadUrl(fileName);
+  }
+
+  @Test
+  @DisplayName("Android와 iOS의 다운로드 URL을 구분하여 조회한다")
+  void getDownloadUrl_distinguishesByPlatform() {
+    // given
+    ThemeBuildJob androidBuild = themeBuildJobRepository.saveAndFlush(
+        ThemeBuildJob.createRunning(theme, Platform.ANDROID));
+    ThemeBuildJob iosBuild = themeBuildJobRepository.saveAndFlush(
+        ThemeBuildJob.createRunning(theme, Platform.IOS));
+    String androidFileName = "theme-download-android.apk";
+    String iosFileName = "theme-download-ios.ktheme";
+    String androidDownloadUrl = "https://objectstorage.example.com/android-par";
+    String iosDownloadUrl = "https://objectstorage.example.com/ios-par";
+    // when
+    themeBuildStateService.markSuccess(androidBuild.getBuildId(), androidFileName,
+        LocalDateTime.now());
+    themeBuildStateService.markSuccess(iosBuild.getBuildId(), iosFileName, LocalDateTime.now());
+    given(fileManager.createThemePackageDownloadUrl(androidFileName)).willReturn(androidDownloadUrl);
+    given(fileManager.createThemePackageDownloadUrl(iosFileName)).willReturn(iosDownloadUrl);
+    // then
+    assertThat(themeBuildService.getDownloadUrl(theme.getThemeComponentId(), Platform.ANDROID)
+        .downloadUrl()).isEqualTo(androidDownloadUrl);
+    assertThat(themeBuildService.getDownloadUrl(theme.getThemeComponentId(), Platform.IOS)
+        .downloadUrl()).isEqualTo(iosDownloadUrl);
+  }
+
+  @Test
+  @DisplayName("완료된 빌드가 없으면 다운로드 URL 조회 시 예외를 던진다")
+  void getDownloadUrl_notFound() {
+    assertThatThrownBy(() -> themeBuildService.getDownloadUrl(
+        theme.getThemeComponentId(), Platform.ANDROID))
+        .isInstanceOf(ResourceNotFoundException.class);
   }
 
   @Test

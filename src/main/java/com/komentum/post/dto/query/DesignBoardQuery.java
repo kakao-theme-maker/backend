@@ -22,6 +22,7 @@ public class DesignBoardQuery {
     private Long comments;
     private boolean liked;
     private boolean bookmarked;
+    private boolean following;
     private String profileImage;
 
     @QueryProjection
@@ -37,6 +38,7 @@ public class DesignBoardQuery {
         Long comments,
         boolean liked,
         boolean bookmarked,
+        boolean following,
         String profileImage) {
       this.postId = postId;
       this.title = title;
@@ -49,6 +51,7 @@ public class DesignBoardQuery {
       this.comments = comments;
       this.liked = liked;
       this.bookmarked = bookmarked;
+      this.following = following;
       this.profileImage = profileImage;
     }
   }
@@ -57,7 +60,6 @@ public class DesignBoardQuery {
   public static class Preview {
 
     private final Long postId;
-    private final Integer designComponentId;
     private final String title;
     private final String previewImageName;
     private final String userEmail;
@@ -65,10 +67,9 @@ public class DesignBoardQuery {
     private final Long prefers;
 
     @QueryProjection
-    public Preview(Long postId, Integer designComponentId, String title, String previewImageName,
+    public Preview(Long postId, String title, String previewImageName,
         String userEmail, LocalDateTime createdAt, Long prefers) {
       this.postId = postId;
-      this.designComponentId = designComponentId;
       this.title = title;
       this.previewImageName = previewImageName;
       this.userEmail = userEmail;

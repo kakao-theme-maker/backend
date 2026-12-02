@@ -1,7 +1,6 @@
 package com.komentum.test.fixture.component;
 
 import com.github.javafaker.Faker;
-import com.komentum.designcomponent.domain.ComponentType;
 import com.komentum.designcomponent.domain.DesignComponent;
 import com.komentum.designcomponent.repository.DesignComponentRepository;
 import com.komentum.test.data.UserDataGenerator;
@@ -48,20 +47,11 @@ public class DesignComponentDataGenerator {
    * @return 생성된 DesignComponent 리스트
    */
   public List<DesignComponent> generateDesignComponents(List<User> users, int componentPerUser) {
-    return generateDesignComponents(users, componentPerUser, List.of());
-  }
-
-  public List<DesignComponent> generateDesignComponents(List<User> users, int componentPerUser,
-      List<ComponentType> componentTypes) {
     List<DesignComponent> components = new ArrayList<>();
     for (User user : users) {
       for (int j = 0; j < componentPerUser; j++) {
-        DesignComponent designComponent = DesignComponent.builder()
-            .user(user)
-            .imageUrl(faker.internet().image())
-            .isPublic(j % 2 == 0) // 짝수일 때는 public 홀수일때는 private
-            .build();
-        designComponent.replaceComponentTypes(componentTypes);
+        DesignComponent designComponent = DesignComponentFixture.designComponent(
+            user, faker.internet().slug() + ".png", j % 2 == 0); // 짝수일 때는 public 홀수일때는 private
         components.add(designComponent);
       }
     }
@@ -73,22 +63,13 @@ public class DesignComponentDataGenerator {
    * 단일 DesignComponent 생성
    *
    * @param user     소유자
-   * @param imageUrl 이미지 URL
+   * @param fileName 이미지 파일명
    * @param isPublic 공개 여부
    * @return 생성된 DesignComponent
    */
-  public DesignComponent generateDesignComponent(User user, String imageUrl, Boolean isPublic) {
-    return generateDesignComponent(user, imageUrl, isPublic, List.of());
-  }
-
-  public DesignComponent generateDesignComponent(User user, String imageUrl, Boolean isPublic,
-      List<ComponentType> componentTypes) {
-    DesignComponent designComponent = DesignComponent.builder()
-        .user(user)
-        .imageUrl(imageUrl)
-        .isPublic(isPublic)
-        .build();
-    designComponent.replaceComponentTypes(componentTypes);
+  public DesignComponent generateDesignComponent(User user, String fileName, Boolean isPublic) {
+    DesignComponent designComponent = DesignComponentFixture.designComponent(user, fileName,
+        isPublic);
     return designComponentRepository.save(designComponent);
   }
 
@@ -99,7 +80,7 @@ public class DesignComponentDataGenerator {
    * @return 생성된 DesignComponent
    */
   public DesignComponent generateDesignComponent(User user) {
-    return generateDesignComponent(user, faker.internet().image(), true, List.of());
+    return generateDesignComponent(user, faker.internet().slug() + ".png", true);
   }
 
 

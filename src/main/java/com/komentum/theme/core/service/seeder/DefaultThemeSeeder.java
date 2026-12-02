@@ -16,6 +16,7 @@ import com.komentum.designcomponent.service.PlatformColorStyleService;
 import com.komentum.designcomponent.service.PlatformComponentTypeService;
 import com.komentum.global.utils.FileManager;
 import com.komentum.global.utils.JsonUtils;
+import com.komentum.global.utils.RegexValidator;
 import com.komentum.theme.android.utils.ThemePathManager;
 import com.komentum.theme.android.utils.XmlEditor;
 import com.komentum.theme.core.domain.ThemeComponent;
@@ -72,6 +73,7 @@ public class DefaultThemeSeeder {
   private final PlatformComponentTypeService platformComponentTypeService;
   private final PlatformColorStyleService platformColorStyleService;
   private final XmlEditor xmlEditor;
+  private final ThemePathManager themePathManager;
 
   private static final String THEME_CODE_JSON_PATH = "defaultThemes/themeCode.json";
   private static final String DEFAULT_THEME_INFO_LIST_KEY = "defaultThemeInfoList";
@@ -97,6 +99,7 @@ public class DefaultThemeSeeder {
     private final String resourceGroup;
     private final String resourceName;
     private final String color;
+    private final int alpha;
   }
 
   @Getter
@@ -128,7 +131,7 @@ public class DefaultThemeSeeder {
           ThemeComponent.builder()
               .themeName(defaultThemeSheetInfo.themeName)
               .themeCode(defaultThemeSheetInfo.themeCode)
-              .userEmail(rootUser.getUserEmail())
+              .user(rootUser)
               .versionName(defaultThemeSheetInfo.themeCode + ".0.0.1")
               .versionNumber("0")
               .themeType(ThemeType.DEFAULT)
@@ -137,8 +140,8 @@ public class DefaultThemeSeeder {
               .build()
       );
       // 3. DefaultTheme를 압축해제한다.
-      Path defaultThemeRootPath = ThemePathManager.getDefaultThemeDir(
-          themeComponent.getThemeComponentId());
+      String buildIdentifier = UUID.randomUUID().toString();
+      Path defaultThemeRootPath = themePathManager.getDefaultThemeDir(buildIdentifier);
       try (InputStream is = new ClassPathResource(
           defaultThemeSheetInfo.getResourcePath()).getInputStream()
       ) {
@@ -241,7 +244,7 @@ public class DefaultThemeSeeder {
             "platformComponentType with typeCode" + typeCode.getTypeCode() + "not exists");
       }
       DesignComponent designComponent = createDefaultDesignComponent(user, themeRootPath,
-          componentType, platformComponentTypes);
+          platformComponentTypes);
       designComponentsToSave.add(designComponent);
       themeImages.add(ThemeImage.builder()
           .themeComponent(theme)
@@ -257,19 +260,17 @@ public class DefaultThemeSeeder {
    * design component를 생성한다.
    * */
   private DesignComponent createDefaultDesignComponent(User user, Path themeRootPath,
-      ComponentType componentType, List<PlatformComponentType> platformComponentTypes)
+      List<PlatformComponentType> platformComponentTypes)
       throws IOException {
     PlatformComponentType pct = platformComponentTypes.get(0);
-    Path imagePath = ThemePathManager.getAndroidThemeImagePath(themeRootPath, pct.getPath());
-    String imageUrl = fileManager.uploadFile(Files.readAllBytes(imagePath),
-        UUID.randomUUID().toString());
-    DesignComponent dc = DesignComponent.builder()
-        .imageUrl(imageUrl)
+    Path imagePath = themePathManager.getAndroidThemeImagePath(themeRootPath, pct.getPath());
+    String fileName = UUID.randomUUID().toString();
+    fileManager.uploadPublicFile(Files.readAllBytes(imagePath), fileName);
+    return DesignComponent.builder()
+        .fileName(fileName)
         .user(user)
         .isPublic(true)
         .build();
-    dc.replaceComponentTypes(List.of(componentType));
-    return dc;
   }
 
   /**
@@ -279,7 +280,7 @@ public class DefaultThemeSeeder {
   private void seedDefaultThemeStyles(ThemeComponent theme, Path themeRootPath,
       DefaultThemeContext context) {
     StyleCode[] styleCodes = StyleCode.values();
-    Path colorSheetPath = ThemePathManager.getAndroidColorSheetPath(themeRootPath);
+    Path colorSheetPath = themePathManager.getAndroidColorSheetPath(themeRootPath);
     // android는 resourceGroup이 color로 동일, resourceName은 고유값을 갖는다
     Map<String, ColorResourceInfo> colorResourceInfoMap = readColorSheet(colorSheetPath).stream()
         .collect(Collectors.toMap(
@@ -306,11 +307,17 @@ public class DefaultThemeSeeder {
           .themeComponent(theme)
           .colorStyle(colorStyle)
           .color(colorResourceInfo.color)
+          .alpha(colorResourceInfo.alpha)
           .build());
     }
     themeStyleRepository.saveAll(themeStyles);
   }
 
+  /**
+   * Android 색상 리소스를 읽어 RGB와 백분율 불투명도로 분리한다.
+   *
+   * @throws IllegalArgumentException 지원하지 않는 색상 형식이 포함된 경우
+   */
   private List<ColorResourceInfo> readColorSheet(Path colorSheetPath) {
     String resourceGroup = "color";
     Document document = xmlEditor.loadDocument(colorSheetPath.toAbsolutePath().toString());
@@ -318,10 +325,19 @@ public class DefaultThemeSeeder {
     List<ColorResourceInfo> colorResourceInfoList = new ArrayList<>();
     for (int i = 0; i < colors.getLength(); i++) {
       Element colorElement = (Element) colors.item(i);
-      String colorCode = colorElement.getTextContent();
+      String colorCode = colorElement.getTextContent().strip();
       String resourceName = colorElement.getAttribute("name");
+      if (!RegexValidator.isValidHexColor(colorCode)) {
+        throw new IllegalArgumentException("Invalid default theme color: " + resourceName);
+      }
+      String hex = colorCode.startsWith("#") ? colorCode.substring(1) : colorCode;
+      boolean hasAlpha = hex.length() == 8;
+      String rgb = hasAlpha ? hex.substring(2) : hex;
+      int alpha = hasAlpha ? Math.round(Integer.parseInt(hex.substring(0, 2), 16) * 100 / 255f)
+          : 100;
       colorResourceInfoList.add(ColorResourceInfo.builder()
-          .color(colorCode)
+          .color("#" + rgb)
+          .alpha(alpha)
           .resourceGroup(resourceGroup)
           .resourceName(resourceName)
           .build());

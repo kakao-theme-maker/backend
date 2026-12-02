@@ -1,17 +1,13 @@
 package com.komentum.designcomponent.controller;
 
-import static com.komentum.test.fixture.component.DesignComponentRequestFixture.UPLOADED_IMAGE_URL;
-import static org.mockito.ArgumentMatchers.any;
+import static com.komentum.test.fixture.component.DesignComponentRequestFixture.imageUrlOf;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.komentum.designcomponent.domain.ComponentType;
 import com.komentum.designcomponent.domain.DesignComponent;
-import com.komentum.designcomponent.enums.TypeCode;
-import com.komentum.designcomponent.repository.ComponentTypeRepository;
 import com.komentum.designcomponent.repository.DesignComponentRepository;
 import com.komentum.global.dto.CustomUserDetails;
 import com.komentum.global.security.UserRole;
@@ -26,7 +22,7 @@ import com.komentum.test.dto.TestClientDto;
 import com.komentum.test.fixture.component.DesignComponentDataGenerator;
 import com.komentum.test.fixture.component.DesignComponentMultipartFixture;
 import com.komentum.user.domain.User;
-import com.komentum.user.repository.UserRepository;
+import jakarta.persistence.EntityManager;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -64,9 +60,6 @@ abstract class DesignComponentControllerTestSupport {
   protected DesignComponentRepository designComponentRepository;
 
   @Autowired
-  protected ComponentTypeRepository componentTypeRepository;
-
-  @Autowired
   protected MockMvcUtils mockMvcUtils;
 
   @MockitoBean
@@ -90,19 +83,19 @@ abstract class DesignComponentControllerTestSupport {
   @Autowired
   protected CategoryPostRepository categoryPostRepository;
 
+  @Autowired
+  protected EntityManager entityManager;
+
   protected User testUser;
   protected TestClientDto testClient;
-  protected ComponentType componentTypeA;
-  protected ComponentType componentTypeB;
-  @Autowired
-  private UserRepository userRepository;
 
   @BeforeEach
   void setUpDesignComponentControllerTest() {
     testUser = userDataGenerator.generateTestUser("test@example.com");
     testClient = TestClientDto.fromEntity(testUser);
-    componentTypeA = createComponentType("comp-a");
-    componentTypeB = createComponentType("comp-b");
+
+    when(fileManager.resolvePublicFileUrl(anyString()))
+        .thenAnswer(invocation -> imageUrlOf(invocation.getArgument(0, String.class)));
 
     authenticateAs(testUser);
   }
@@ -111,11 +104,6 @@ abstract class DesignComponentControllerTestSupport {
   void tearDownDesignComponentControllerTest() {
     SecurityContextHolder.clearContext();
     reset(fileManager);
-  }
-
-  protected void stubImageUpload() {
-    when(fileManager.uploadFile(any(byte[].class), anyString()))
-        .thenReturn(UPLOADED_IMAGE_URL);
   }
 
   protected <R> R doMultipartRequest(String path, HttpMethod httpMethod, int statusCode,
@@ -140,35 +128,44 @@ abstract class DesignComponentControllerTestSupport {
         .andReturn();
   }
 
-  protected DesignComponent testUserComponent(String imageUrl, boolean isPublic,
-      ComponentType... componentTypes) {
-    return componentForUser(testUser, imageUrl, isPublic, componentTypes);
+  /**
+   * 현재 테스트 사용자가 소유하는 디자인 에셋을 생성한다.
+   */
+  protected DesignComponent testUserComponent(String fileName, boolean isPublic) {
+    return designComponentDataGenerator.generateDesignComponent(testUser, fileName, isPublic);
   }
 
   protected DesignComponent testUserComponent() {
     return designComponentDataGenerator.generateDesignComponent(testUser);
   }
 
-  protected DesignComponent otherUserComponent(String email, String imageUrl, boolean isPublic,
-      ComponentType... componentTypes) {
-    return componentForUser(createOtherUser(email), imageUrl, isPublic, componentTypes);
+  /**
+   * 다른 사용자가 소유하는 디자인 에셋을 생성한다.
+   */
+  protected DesignComponent otherUserComponent(String email, String fileName, boolean isPublic) {
+    return designComponentDataGenerator.generateDesignComponent(
+        createOtherUser(email), fileName, isPublic);
   }
 
   protected User createOtherUser(String email) {
     return userDataGenerator.generateTestUser(email);
   }
 
-  private DesignComponent componentForUser(User user, String imageUrl, boolean isPublic,
-      ComponentType... componentTypes) {
-    return designComponentDataGenerator.generateDesignComponent(
-        user, imageUrl, isPublic, List.of(componentTypes));
+  /**
+   * 테스트 요청에 사용할 일반 사용자 인증 정보를 설정한다.
+   */
+  protected void authenticateAs(User user) {
+    authenticateAs(user, UserRole.USER);
   }
 
-  private void authenticateAs(User user) {
+  /**
+   * 지정한 권한으로 테스트 요청의 인증 정보를 설정한다.
+   */
+  protected void authenticateAs(User user, UserRole role) {
     CustomUserDetails userDetails = CustomUserDetails.builder()
         .userEmail(user.getUserEmail())
         .publicUserId(user.getPublicUserId())
-        .userRole(UserRole.USER)
+        .userRole(role)
         .build();
 
     Authentication auth = new UsernamePasswordAuthenticationToken(
@@ -176,19 +173,4 @@ abstract class DesignComponentControllerTestSupport {
     SecurityContextHolder.getContext().setAuthentication(auth);
   }
 
-  private ComponentType createComponentType(String suffix) {
-    return componentTypeRepository.save(ComponentType.builder()
-        .typeCode(typeCodeFor(suffix))
-        .name("test component type " + suffix)
-        .explain("test component type explain " + suffix)
-        .build());
-  }
-
-  private TypeCode typeCodeFor(String suffix) {
-    return switch (suffix) {
-      case "comp-a" -> TypeCode.TABBAR_STYLE_BACKGROUND_IMAGE;
-      case "comp-b" -> TypeCode.TABBAR_STYLE_FRIENDS_NORMAL_ICON_IMAGE;
-      default -> TypeCode.DEFAULT_PROFILE_STYLE_PROFILE_IMAGE;
-    };
-  }
 }

@@ -39,9 +39,12 @@ import com.komentum.test.dto.TestClientDto;
 import com.komentum.test.dto.TestParams;
 import com.komentum.theme.core.domain.ThemeComponent;
 import com.komentum.theme.core.dto.ThemeDesignAssetDto;
+import com.komentum.user.domain.Follow;
 import com.komentum.user.domain.User;
+import com.komentum.user.repository.FollowRepository;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -59,6 +62,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpMethod;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.util.MultiValueMap;
 
 @SpringBootTest
@@ -96,6 +100,9 @@ class ThemeBoardControllerTest {
   @Autowired
   private FileManager fileManager;
 
+  @Autowired
+  private FollowRepository followRepository;
+
   private final int maxPreferPerPost = 3;
   private User testClient;
   private UserScenarioResult userScenarioResult;
@@ -104,8 +111,8 @@ class ThemeBoardControllerTest {
   private ThemeComponentScenarioResult themeComponentScenarioResult;
 
   void stubFileManager() {
-    Mockito.when(fileManager.uploadFile(any(), any())).thenReturn(UUID.randomUUID().toString());
-    Mockito.when(fileManager.resolveFilePath(anyString()))
+    Mockito.when(fileManager.uploadPublicFile(any(), any())).thenReturn(UUID.randomUUID().toString());
+    Mockito.when(fileManager.resolvePublicFileUrl(anyString()))
         .thenReturn(UUID.randomUUID().toString());
     Mockito.when(fileManager.convertUrlToFileName(anyString()))
         .thenReturn(UUID.randomUUID().toString());
@@ -221,7 +228,7 @@ class ThemeBoardControllerTest {
       posts.get(i).setCreatedAt(baseTime.plusDays(i));
     }
     postRepository.saveAll(posts);
-    Mockito.when(fileManager.resolveFilePath(anyString()))
+    Mockito.when(fileManager.resolvePublicFileUrl(anyString()))
         .thenReturn(UUID.randomUUID().toString());
     MultiValueMap<String, String> params = TestParams.withPaging(0,
         postScenarioResult.themeBoards().size());
@@ -242,7 +249,7 @@ class ThemeBoardControllerTest {
   void findThemeBoards_defaultSort() throws Exception {
     // given
     User client = testClient;
-    Mockito.when(fileManager.resolveFilePath(anyString()))
+    Mockito.when(fileManager.resolvePublicFileUrl(anyString()))
         .thenReturn(UUID.randomUUID().toString());
     MultiValueMap<String, String> defaultParams = TestParams.withPaging(0, 5);
     MultiValueMap<String, String> blankParams = TestParams.withPaging(0, 5);
@@ -289,7 +296,7 @@ class ThemeBoardControllerTest {
     int pageSize = 3;
     String requestPath = "/api/theme-boards";
     // stub
-    Mockito.when(fileManager.resolveFilePath(anyString()))
+    Mockito.when(fileManager.resolvePublicFileUrl(anyString()))
         .thenReturn(UUID.randomUUID().toString());
     // when
     List<ThemeBoardPreviewDto> response = mockMvcUtils.doAuthRequest(
@@ -316,7 +323,7 @@ class ThemeBoardControllerTest {
     int pageNumber = 0;
     int pageSize = 3;
     // stub
-    Mockito.when(fileManager.resolveFilePath(anyString()))
+    Mockito.when(fileManager.resolvePublicFileUrl(anyString()))
         .thenReturn(UUID.randomUUID().toString());
     // when
     List<ThemeBoardPreviewDto> response = mockMvcUtils.doAuthRequest(
@@ -348,7 +355,7 @@ class ThemeBoardControllerTest {
     int pageNumber = 0;
     int pageSize = 3;
     // stub
-    Mockito.when(fileManager.resolveFilePath(anyString()))
+    Mockito.when(fileManager.resolvePublicFileUrl(anyString()))
         .thenReturn(UUID.randomUUID().toString());
     // when
     List<ThemeBoardPreviewDto> response = mockMvcUtils.doAuthRequest(
@@ -410,7 +417,7 @@ class ThemeBoardControllerTest {
     ThemeBoard targetThemeBoard = postScenarioResult.themeBoards().get(0);
     Long postId = targetThemeBoard.getPost().getPostId();
     // stub
-    Mockito.when(fileManager.resolveFilePath(anyString()))
+    Mockito.when(fileManager.resolvePublicFileUrl(anyString()))
         .thenReturn(UUID.randomUUID().toString());
     // when
     ThemeBoardDetailDto response = mockMvcUtils.doAuthRequest(
@@ -429,6 +436,65 @@ class ThemeBoardControllerTest {
     assertThat(response.getThemeDesignAssetDtoList()).isNull();
   }
 
+  /**
+   * 인증 정보 없이 테마 게시글 단건 상세를 조회할 수 있는지 검증한다.
+   */
+  @Test
+  @DisplayName("비인증 사용자는 테마 게시글 단건 상세를 조회할 수 있다")
+  void findThemeBoardByPostId_withoutAuthentication_returnsDetail() throws Exception {
+    // given
+    ThemeBoard targetThemeBoard = postScenarioResult.themeBoards().get(0);
+    Post targetPost = targetThemeBoard.getPost();
+    // when
+    ResultActions result = mockMvc.perform(
+            get("/api/theme-boards/{postId}", targetPost.getPostId()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.liked").exists())
+        .andExpect(jsonPath("$.liked").value(false))
+        .andExpect(jsonPath("$.bookmarked").exists())
+        .andExpect(jsonPath("$.bookmarked").value(false))
+        .andExpect(jsonPath("$.following").exists())
+        .andExpect(jsonPath("$.following").value(false));
+    ThemeBoardDetailDto response = mockMvcUtils.parseResponse(result, new TypeReference<>() {
+    });
+    // then
+    assertThemeBoardDetail(response);
+    assertThat(response.getPostId()).isEqualTo(targetPost.getPostId());
+    assertThat(response.getTitle()).isEqualTo(targetPost.getTitle());
+    assertThat(response.getContent()).isEqualTo(targetPost.getContent());
+  }
+
+  @Test
+  @DisplayName("테마 게시글 단건 상세 조회 시 현재 사용자의 작성자 팔로우 여부를 반환한다")
+  void findThemeBoardByPostId_returnsFollowingStatus() throws Exception {
+    // given
+    ThemeBoard targetThemeBoard = postScenarioResult.themeBoards().get(0);
+    User author = targetThemeBoard.getPost().getUser();
+    User followingClient = userScenarioResult.users().stream()
+        .filter(user -> !user.getUserId().equals(author.getUserId()))
+        .findFirst()
+        .orElseThrow();
+    User nonFollowingClient = userScenarioResult.users().stream()
+        .filter(user -> !user.getUserId().equals(author.getUserId()))
+        .filter(user -> !user.getUserId().equals(followingClient.getUserId()))
+        .findFirst()
+        .orElseThrow();
+    followRepository.saveAndFlush(new Follow(followingClient, author));
+    // when & then
+    mockMvc.perform(mockMvcUtils.addAuthentication(
+            get("/api/theme-boards/{postId}", targetThemeBoard.getPost().getPostId()),
+            TestClientDto.fromEntity(followingClient)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.following").exists())
+        .andExpect(jsonPath("$.following").value(true));
+    mockMvc.perform(mockMvcUtils.addAuthentication(
+            get("/api/theme-boards/{postId}", targetThemeBoard.getPost().getPostId()),
+            TestClientDto.fromEntity(nonFollowingClient)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.following").exists())
+        .andExpect(jsonPath("$.following").value(false));
+  }
+
   @Test
   @DisplayName("If a pinned post ID is provided, place that post at the top of the first page and return only theme boards written by the same author.")
   void findThemeBoardDetails_ifPinnedPostIdExists() throws Exception {
@@ -438,7 +504,7 @@ class ThemeBoardControllerTest {
     MultiValueMap<String, String> params = TestParams.withPaging(0, 10);
     params.add("pinnedPostId", pinnedPost.getPostId().toString());
     // stub
-    Mockito.when(fileManager.resolveFilePath(anyString()))
+    Mockito.when(fileManager.resolvePublicFileUrl(anyString()))
         .thenReturn(UUID.randomUUID().toString());
     // when
     List<ThemeBoardDetailDto> response = requestThemeBoardDetails(params, testClient);
@@ -458,7 +524,7 @@ class ThemeBoardControllerTest {
     int pageSize = 3;
     MultiValueMap<String, String> params = TestParams.withPaging(0, pageSize);
     // stub
-    Mockito.when(fileManager.resolveFilePath(anyString()))
+    Mockito.when(fileManager.resolvePublicFileUrl(anyString()))
         .thenReturn(UUID.randomUUID().toString());
     // when
     List<ThemeBoardDetailDto> response = requestThemeBoardDetails(params, testClient);
@@ -467,6 +533,76 @@ class ThemeBoardControllerTest {
     for (ThemeBoardDetailDto dto : response) {
       assertThemeBoardDetail(dto);
     }
+  }
+
+  /**
+   * 인증 정보 없이 기본 페이징 조건으로 테마 게시글 상세 목록을 조회할 수 있는지 검증한다.
+   */
+  @Test
+  @DisplayName("비인증 사용자는 기본 테마 게시글 상세 목록을 조회할 수 있다")
+  void findThemeBoardDetails_withoutAuthentication_returnsDefaultPage() throws Exception {
+    // given
+    int pageSize = postScenarioResult.themeBoards().size();
+    List<Long> expectedPostIds = postScenarioResult.themeBoards().stream()
+        .map(themeBoard -> themeBoard.getPost().getPostId())
+        .toList();
+    // when
+    ResultActions result = mockMvc.perform(
+            get("/api/theme-boards/details").params(TestParams.withPaging(0, pageSize)))
+        .andExpect(status().isOk());
+    List<ThemeBoardDetailDto> response = mockMvcUtils.parseResponse(result,
+        new TypeReference<>() {
+        });
+    // then
+    assertThat(response)
+        .isNotEmpty()
+        .hasSize(pageSize)
+        .extracting(ThemeBoardDetailDto::getPostId)
+        .containsExactlyInAnyOrderElementsOf(expectedPostIds);
+    for (int i = 0; i < response.size(); i++) {
+      assertThemeBoardDetail(response.get(i));
+      result
+          .andExpect(jsonPath("$[" + i + "].liked").exists())
+          .andExpect(jsonPath("$[" + i + "].liked").value(false))
+          .andExpect(jsonPath("$[" + i + "].bookmarked").exists())
+          .andExpect(jsonPath("$[" + i + "].bookmarked").value(false))
+          .andExpect(jsonPath("$[" + i + "].following").exists())
+          .andExpect(jsonPath("$[" + i + "].following").value(false));
+    }
+  }
+
+  @Test
+  @DisplayName("테마 게시글 상세 목록 조회 시 현재 사용자의 작성자 팔로우 여부를 반환한다")
+  void findThemeBoardDetails_returnsFollowingStatus() throws Exception {
+    // given
+    ThemeBoard targetThemeBoard = postScenarioResult.themeBoards().get(0);
+    Post targetPost = targetThemeBoard.getPost();
+    User author = targetPost.getUser();
+    User followingClient = userScenarioResult.users().stream()
+        .filter(user -> !user.getUserId().equals(author.getUserId()))
+        .findFirst()
+        .orElseThrow();
+    User nonFollowingClient = userScenarioResult.users().stream()
+        .filter(user -> !user.getUserId().equals(author.getUserId()))
+        .filter(user -> !user.getUserId().equals(followingClient.getUserId()))
+        .findFirst()
+        .orElseThrow();
+    followRepository.saveAndFlush(new Follow(followingClient, author));
+    MultiValueMap<String, String> params = TestParams.withPaging(0, 1);
+    params.add("pinnedPostId", targetPost.getPostId().toString());
+    // when & then
+    mockMvc.perform(mockMvcUtils.addAuthentication(
+            get("/api/theme-boards/details").params(params),
+            TestClientDto.fromEntity(followingClient)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].following").exists())
+        .andExpect(jsonPath("$[0].following").value(true));
+    mockMvc.perform(mockMvcUtils.addAuthentication(
+            get("/api/theme-boards/details").params(params),
+            TestClientDto.fromEntity(nonFollowingClient)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].following").exists())
+        .andExpect(jsonPath("$[0].following").value(false));
   }
 
   @Test
@@ -478,7 +614,7 @@ class ThemeBoardControllerTest {
     MultiValueMap<String, String> params = TestParams.withPaging(1, 1);
     params.add("pinnedPostId", pinnedPost.getPostId().toString());
     // stub
-    Mockito.when(fileManager.resolveFilePath(anyString()))
+    Mockito.when(fileManager.resolvePublicFileUrl(anyString()))
         .thenReturn(UUID.randomUUID().toString());
     // when
     List<ThemeBoardDetailDto> response = requestThemeBoardDetails(params, testClient);
@@ -515,7 +651,7 @@ class ThemeBoardControllerTest {
     int pageSize = 2;
     MultiValueMap<String, String> params = TestParams.withPaging(0, pageSize);
     // stub
-    Mockito.when(fileManager.resolveFilePath(anyString()))
+    Mockito.when(fileManager.resolvePublicFileUrl(anyString()))
         .thenReturn(UUID.randomUUID().toString());
     // when
     List<ThemeBoardDetailDto> response = requestThemeBoardDetails(params, testClient);
@@ -541,7 +677,7 @@ class ThemeBoardControllerTest {
     contentMatchedPost.setTitle("content-match-only-" + UUID.randomUUID());
     contentMatchedPost.setContent(keyword);
     postRepository.saveAll(List.of(targetPost, contentMatchedPost));
-    Mockito.when(fileManager.resolveFilePath(anyString()))
+    Mockito.when(fileManager.resolvePublicFileUrl(anyString()))
         .thenReturn(UUID.randomUUID().toString());
     MultiValueMap<String, String> firstPageParams = TestParams.withPaging(0, 1);
     firstPageParams.add("keyword", keyword);
@@ -565,7 +701,7 @@ class ThemeBoardControllerTest {
   @DisplayName("테마 게시글 목록 응답에 component_types를 포함하지 않는다.")
   void findThemeBoards_excludesComponentTypes() throws Exception {
     // given
-    Mockito.when(fileManager.resolveFilePath(anyString()))
+    Mockito.when(fileManager.resolvePublicFileUrl(anyString()))
         .thenReturn(UUID.randomUUID().toString());
     MultiValueMap<String, String> params = TestParams.withPaging(0, 5);
     // when & then
@@ -580,7 +716,7 @@ class ThemeBoardControllerTest {
   void findThemeBoardByPostId_excludesComponentTypes() throws Exception {
     // given
     ThemeBoard targetThemeBoard = postScenarioResult.themeBoards().get(0);
-    Mockito.when(fileManager.resolveFilePath(anyString()))
+    Mockito.when(fileManager.resolvePublicFileUrl(anyString()))
         .thenReturn(UUID.randomUUID().toString());
     // when & then
     mockMvc.perform(mockMvcUtils.addAuthentication(
@@ -610,9 +746,11 @@ class ThemeBoardControllerTest {
         .themeComponents();
     ThemeComponent targetTheme = nonBoardThemes.get(0);
     String testPreviewImageUrl = UUID.randomUUID().toString();
+    String expectedTitle = "t".repeat(100);
+    String expectedContent = "c".repeat(2000);
     ThemeBoardCreateDto createDto = ThemeBoardCreateDto.builder()
-        .title(UUID.randomUUID().toString())
-        .content(UUID.randomUUID().toString())
+        .title(expectedTitle)
+        .content(expectedContent)
         .themeComponentId(targetTheme.getThemeComponentId())
         .publicFlag(true)
         .postTags(postTags)
@@ -623,9 +761,9 @@ class ThemeBoardControllerTest {
         .generateJsonFormData("boardInfo", createDto);
     List<MockMultipartFile> formDataList = List.of(testPreviewImage, boardInfo);
     // stub
-    Mockito.when(fileManager.uploadFile(any(), any()))
+    Mockito.when(fileManager.uploadPublicFile(any(), any()))
         .thenReturn(testPreviewImage.getOriginalFilename());
-    Mockito.when(fileManager.resolveFilePath(any()))
+    Mockito.when(fileManager.resolvePublicFileUrl(any()))
         .thenReturn(testPreviewImageUrl);
     // when
     ThemeBoardDetailDto response = mockMvcUtils.doAuthMultipartRequest(
@@ -643,7 +781,48 @@ class ThemeBoardControllerTest {
     // then
     assertThat(response.getTags().stream().map(TagResponse::getTagName))
         .containsExactlyInAnyOrderElementsOf(tagNames);
+    assertThat(response.getTitle()).isEqualTo(expectedTitle);
+    assertThat(response.getContent()).isEqualTo(expectedContent);
+    Post savedPost = postRepository.findById(response.getPostId()).orElseThrow();
+    assertThat(savedPost.getTitle()).isEqualTo(expectedTitle);
+    assertThat(savedPost.getContent()).isEqualTo(expectedContent);
     assertThemeBoardDetail(response);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"title", "content"})
+  @DisplayName("테마 게시글 생성 시 제목 또는 본문이 최대 길이를 초과하면 400을 반환한다")
+  void createPost_exceedingTextLimit_returnsBadRequest(String invalidField) throws Exception {
+    // given
+    ThemeComponent targetTheme = themeComponentScenarioSupport.builder(
+            userScenarioResult.users(), designComponentScenarioResult.designComponents())
+        .withCountPerUser(1)
+        .build()
+        .themeComponents()
+        .get(0);
+    ThemeBoardCreateDto createDto = ThemeBoardCreateDto.builder()
+        .title("title".equals(invalidField) ? "t".repeat(101) : "t".repeat(100))
+        .content("content".equals(invalidField) ? "c".repeat(2001) : "c".repeat(2000))
+        .themeComponentId(targetTheme.getThemeComponentId())
+        .publicFlag(true)
+        .postTags(List.of())
+        .build();
+    MockMultipartFile boardInfo = MockMultipartFileUtils
+        .generateJsonFormData("boardInfo", createDto);
+    // when & then
+    Map<String, String> response = mockMvcUtils.doAuthMultipartRequest(
+        MockMvcMultipartRequestDto.<Map<String, String>>builder()
+            .mockMvc(mockMvc)
+            .path("/api/theme-boards")
+            .httpMethod(HttpMethod.POST)
+            .clientDto(TestClientDto.fromEntity(testClient))
+            .formDataList(List.of(boardInfo))
+            .statusCode(400)
+            .responseType(new TypeReference<>() {
+            })
+            .build()
+    );
+    assertThat(response).containsKey(invalidField);
   }
 
   @Test
@@ -661,8 +840,11 @@ class ThemeBoardControllerTest {
             .build())
         .toList();
     User author = toUpdate.getUser();
+    String expectedTitle = "t".repeat(100);
+    String expectedContent = "c".repeat(2000);
     ThemeBoardUpdateDto updateDto = ThemeBoardUpdateDto.builder()
-        .title("updated-title-test")
+        .title(expectedTitle)
+        .content(expectedContent)
         .postTags(postTags)
         .build();
     MockMultipartFile testPreviewImage = MockMultipartFileUtils
@@ -671,9 +853,9 @@ class ThemeBoardControllerTest {
         .generateJsonFormData("boardInfo", updateDto);
     List<MockMultipartFile> formDataList = List.of(testPreviewImage, boardInfo);
     // stub
-    Mockito.when(fileManager.uploadFile(any(), any()))
+    Mockito.when(fileManager.uploadPublicFile(any(), any()))
         .thenReturn(testPreviewImage.getOriginalFilename());
-    Mockito.when(fileManager.resolveFilePath(any()))
+    Mockito.when(fileManager.resolvePublicFileUrl(any()))
         .thenReturn(testPreviewImageUrl);
     // when
     ThemeBoardDetailDto response = mockMvcUtils.doAuthMultipartRequest(
@@ -692,7 +874,41 @@ class ThemeBoardControllerTest {
     assertThat(response.getTags().stream().map(TagResponse::getTagName))
         .containsExactlyInAnyOrderElementsOf(tagNames);
     assertThat(response.getPreviewImageUrl()).isEqualTo(List.of(testPreviewImageUrl));
+    assertThat(response.getTitle()).isEqualTo(expectedTitle);
+    assertThat(response.getContent()).isEqualTo(expectedContent);
+    Post savedPost = postRepository.findById(response.getPostId()).orElseThrow();
+    assertThat(savedPost.getTitle()).isEqualTo(expectedTitle);
+    assertThat(savedPost.getContent()).isEqualTo(expectedContent);
     assertThemeBoardDetail(response);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"title", "content"})
+  @DisplayName("테마 게시글 수정 시 제목 또는 본문이 최대 길이를 초과하면 400을 반환한다")
+  void updatePost_exceedingTextLimit_returnsBadRequest(String invalidField) throws Exception {
+    // given
+    Post toUpdate = postScenarioResult.posts().get(0);
+    ThemeBoardUpdateDto updateDto = ThemeBoardUpdateDto.builder()
+        .title("title".equals(invalidField) ? "t".repeat(101) : "t".repeat(100))
+        .content("content".equals(invalidField) ? "c".repeat(2001) : "c".repeat(2000))
+        .postTags(List.of())
+        .build();
+    MockMultipartFile boardInfo = MockMultipartFileUtils
+        .generateJsonFormData("boardInfo", updateDto);
+    // when & then
+    Map<String, String> response = mockMvcUtils.doAuthMultipartRequest(
+        MockMvcMultipartRequestDto.<Map<String, String>>builder()
+            .mockMvc(mockMvc)
+            .path(String.format("/api/theme-boards/%d", toUpdate.getPostId()))
+            .httpMethod(HttpMethod.PUT)
+            .clientDto(TestClientDto.fromEntity(toUpdate.getUser()))
+            .formDataList(List.of(boardInfo))
+            .statusCode(400)
+            .responseType(new TypeReference<>() {
+            })
+            .build()
+    );
+    assertThat(response).containsKey(invalidField);
   }
 
   @Test

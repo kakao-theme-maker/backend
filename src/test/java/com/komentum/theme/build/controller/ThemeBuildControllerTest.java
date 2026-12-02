@@ -1,24 +1,30 @@
 package com.komentum.theme.build.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.komentum.designcomponent.enums.Platform;
 import com.komentum.global.security.UserRole;
+import com.komentum.global.utils.FileManager;
 import com.komentum.test.MockMvcUtils;
 import com.komentum.test.config.EnableTestProfile;
 import com.komentum.test.dto.TestClientDto;
 import com.komentum.test.fixture.theme.ThemeBuildFixture;
 import com.komentum.test.fixture.user.UserFixture;
-import com.komentum.theme.build.domain.ThemeBuildStatus;
 import com.komentum.theme.build.dto.ThemeBuildStartRequest;
+import com.komentum.theme.build.dto.ThemeDownloadResponse;
 import com.komentum.theme.build.repository.ThemeBuildJobRepository;
 import com.komentum.theme.build.service.ThemeBuildExecutionService;
 import com.komentum.theme.build.service.ThemeBuildStateService;
@@ -27,6 +33,7 @@ import com.komentum.theme.core.repository.ThemeComponentRepository;
 import com.komentum.user.domain.User;
 import com.komentum.user.repository.UserRepository;
 import java.time.LocalDateTime;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -34,6 +41,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -58,6 +66,8 @@ class ThemeBuildControllerTest {
   private ThemeBuildJobRepository themeBuildJobRepository;
   @Autowired
   private ThemeBuildStateService themeBuildStateService;
+  @MockitoBean
+  private FileManager fileManager;
 
   @MockitoBean
   private ThemeBuildExecutionService themeBuildExecutionService;
@@ -69,7 +79,7 @@ class ThemeBuildControllerTest {
   void setUp() {
     owner = userRepository.save(
         UserFixture.user("theme-build-owner@test.com", UserRole.USER));
-    theme = themeComponentRepository.save(ThemeBuildFixture.theme(owner.getUserEmail()));
+    theme = themeComponentRepository.save(ThemeBuildFixture.theme(owner));
   }
 
   @AfterEach
@@ -118,26 +128,27 @@ class ThemeBuildControllerTest {
   }
 
   @Test
-  @DisplayName("polling 응답은 RUNNING, SUCCESS, FAILED 상태와 downloadUrl을 제공한다")
+  @DisplayName("polling 응답은 PAR을 생성하지 않고 RUNNING, SUCCESS, FAILED 상태를 제공한다")
   void findThemeBuild_returnsAllTerminalStates() throws Exception {
     Long runningBuildId = startAndReadBuildId(theme, owner);
 
-    assertStatusResponse(performFind(runningBuildId, owner), "RUNNING", null);
+    assertStatusResponse(performFind(runningBuildId, owner), "RUNNING");
 
-    String packageUrl = "https://files.example.com/theme.apk";
+    String fileName = "theme.apk";
     assertThat(themeBuildStateService.markSuccess(
         runningBuildId,
-        packageUrl,
+        fileName,
         LocalDateTime.now()
     )).isTrue();
-    assertStatusResponse(performFind(runningBuildId, owner), "SUCCESS", packageUrl);
+    assertStatusResponse(performFind(runningBuildId, owner), "SUCCESS");
 
     Long failedBuildId = startAndReadBuildId(theme, owner);
     themeBuildStateService.markFailed(
         failedBuildId,
         LocalDateTime.now()
     );
-    assertStatusResponse(performFind(failedBuildId, owner), "FAILED", null);
+    assertStatusResponse(performFind(failedBuildId, owner), "FAILED");
+    verifyNoInteractions(fileManager);
   }
 
   @Test
@@ -233,7 +244,65 @@ class ThemeBuildControllerTest {
     User admin = userRepository.save(
         UserFixture.user("theme-build-admin@test.com", UserRole.ADMIN));
 
-    assertStatusResponse(performFind(buildId, admin), "RUNNING", null);
+    assertStatusResponse(performFind(buildId, admin), "RUNNING");
+  }
+
+  @Test
+  @DisplayName("다른 로그인 사용자도 최신 성공 테마 다운로드 URL을 조회하면 200과 no-store를 반환한다")
+  void getThemeDownloadUrl_success() throws Exception {
+    Long buildId = startAndReadBuildId(theme, owner);
+    String fileName = "theme.apk";
+    String downloadUrl = "https://objectstorage.example.com/latest-theme-par";
+    themeBuildStateService.markSuccess(buildId, fileName, LocalDateTime.now());
+    given(fileManager.createThemePackageDownloadUrl(fileName)).willReturn(downloadUrl);
+    User otherUser = userRepository.save(
+        UserFixture.user("theme-download-reader@test.com", UserRole.USER));
+    ResultActions result = performDownloadUrl(theme, otherUser, Platform.ANDROID)
+        .andExpect(status().isOk())
+        .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+    ThemeDownloadResponse response = mockMvcUtils.parseResponse(result, new TypeReference<>() {
+    });
+    assertThat(response.downloadUrl()).isEqualTo(downloadUrl);
+    verify(fileManager).createThemePackageDownloadUrl(fileName);
+  }
+
+  @Test
+  @DisplayName("인증하지 않은 사용자는 최신 성공 테마 다운로드 URL을 조회할 수 없다")
+  void getThemeDownloadUrl_unauthorized() throws Exception {
+    mockMvc.perform(get("/api/themes/{themeComponentId}/download", theme.getThemeComponentId())
+            .param("platform", Platform.ANDROID.name()))
+        .andExpect(status().isUnauthorized());
+
+    verify(fileManager, never()).createThemePackageDownloadUrl(anyString());
+  }
+
+  @Test
+  @DisplayName("완료된 빌드가 없는 테마의 다운로드 URL 조회는 404를 반환한다")
+  void getThemeDownloadUrl_notFound() throws Exception {
+    performDownloadUrl(theme, owner, Platform.ANDROID)
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  @DisplayName("잘못된 플랫폼으로 다운로드 URL을 조회하면 400을 반환한다")
+  void getThemeDownloadUrl_invalidPlatform() throws Exception {
+    mockMvc.perform(mockMvcUtils.addAuthentication(
+            get("/api/themes/{themeComponentId}/download", theme.getThemeComponentId())
+                .param("platform", UUID.randomUUID().toString()),
+            TestClientDto.fromEntity(owner)))
+        .andExpect(status().isBadRequest());
+  }
+
+  private ResultActions performDownloadUrl(
+      ThemeComponent targetTheme,
+      User client,
+      Platform platform
+  ) throws Exception {
+    return mockMvc.perform(mockMvcUtils.addAuthentication(
+        get("/api/themes/{themeComponentId}/download", targetTheme.getThemeComponentId())
+            .param("platform", platform.name()),
+        TestClientDto.fromEntity(client)
+    ));
   }
 
   private ResultActions performStart(
@@ -264,19 +333,14 @@ class ThemeBuildControllerTest {
 
   private void assertStatusResponse(
       ResultActions result,
-      String expectedStatus,
-      String expectedDownloadUrl
+      String expectedStatus
   ) throws Exception {
     result.andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value(expectedStatus));
     JsonNode body = readBody(result);
     assertThat(body.size()).isEqualTo(2);
     assertThat(body.has("downloadUrl")).isTrue();
-    if (expectedDownloadUrl == null) {
-      assertThat(body.get("downloadUrl").isNull()).isTrue();
-    } else {
-      assertThat(body.get("downloadUrl").asText()).isEqualTo(expectedDownloadUrl);
-    }
+    assertThat(body.get("downloadUrl").isNull()).isTrue();
   }
 
   private JsonNode readBody(ResultActions result) throws Exception {

@@ -2,18 +2,14 @@ package com.komentum.theme.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.komentum.global.dto.CustomUserDetails;
 import com.komentum.test.config.EnableTestProfile;
 import com.komentum.test.data.ThemeDataGenerator;
 import com.komentum.test.data.scenario.UserScenarioSupport;
 import com.komentum.theme.core.domain.ThemeComponent;
-import com.komentum.theme.core.dto.CreateThemeRequest;
-import com.komentum.theme.core.dto.ThemeComponentDto;
-import com.komentum.theme.core.dto.ThemeImageRequest;
-import com.komentum.theme.core.dto.ThemeStyleRequest;
 import com.komentum.theme.core.repository.ThemeComponentRepository;
 import com.komentum.theme.core.service.ThemeManageService;
 import com.komentum.user.domain.User;
-import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,6 +17,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
@@ -53,6 +51,7 @@ class ThemeManageServiceTest {
 
   @AfterEach
   void tearDown() {
+    SecurityContextHolder.clearContext();
     themeDataGenerator.deleteTestData();
   }
 
@@ -68,37 +67,6 @@ class ThemeManageServiceTest {
     Optional<ThemeComponent> saved = themeComponentRepository.findById(res.getThemeComponentId());
     assertThat(saved.isPresent()).isTrue();
     assertThat(res.getVersionNumber()).isEqualTo("1");
-  }
-
-  @Test
-  @Transactional
-  @DisplayName("success test of updating theme")
-  public void updateTheme_success() {
-    // given
-    List<ThemeImageRequest> images = themeDataGenerator.getImageRequests();
-    List<ThemeStyleRequest> styles = themeDataGenerator.getStyleRequests();
-    images = images.subList(0, initialImagePerTheme / 2);
-    styles = styles.subList(0, initialStylePerTheme / 2);
-    ThemeComponent toUpdate = themeDataGenerator.initialThemes.get(0);
-    CreateThemeRequest updateThemeRequest = CreateThemeRequest.builder()
-        .themeName("updated")
-        .images(images)
-        .styles(styles)
-        .isPublic(true)
-        .versionName("updated_version")
-        .userEmail("test@test.com")
-        .build();
-    // when
-    ThemeComponentDto res = themeManageService.updateTheme(toUpdate.getThemeComponentId(),
-        updateThemeRequest);
-    // then
-    Optional<ThemeComponent> updated = themeComponentRepository.findById(res.getThemeComponentId());
-    assertThat(updated.isPresent()).isTrue();
-    assertThat(res.getImages()).hasSize(updated.get().getThemeImages().size())
-        .hasSize(images.size());
-    assertThat(res.getStyles()).hasSize(updated.get().getThemeStyles().size())
-        .hasSize(styles.size());
-    assertThat(res.getVersionName()).isEqualTo(updateThemeRequest.getVersionName());
   }
 
   @Test
@@ -120,6 +88,15 @@ class ThemeManageServiceTest {
   public void deleteTheme_success() {
     // given
     ThemeComponent toDelete = themeDataGenerator.initialThemes.get(0);
+    User owner = toDelete.getUser();
+    CustomUserDetails userDetails = CustomUserDetails.builder()
+        .userEmail(owner.getUserEmail())
+        .publicUserId(owner.getPublicUserId())
+        .userRole(owner.getRole())
+        .build();
+    SecurityContextHolder.getContext().setAuthentication(
+        new UsernamePasswordAuthenticationToken(
+            userDetails, null, userDetails.getAuthorities()));
     // when
     themeManageService.deleteTheme(toDelete.getThemeComponentId());
     // then

@@ -7,7 +7,8 @@ import com.komentum.post.service.PostService;
 import com.komentum.user.domain.User;
 import com.komentum.user.dto.UserBirthUpdateDto;
 import com.komentum.user.dto.UserGenderUpdateDto;
-import com.komentum.user.dto.UserNameUpdateDto;
+import com.komentum.user.dto.UserProfileUpdateDto;
+import com.komentum.user.dto.UserPublicResponseDto;
 import com.komentum.user.dto.UserResponseDto;
 import com.komentum.user.repository.FollowRepository;
 import com.komentum.user.repository.UserRepository;
@@ -51,6 +52,20 @@ public class UserService implements UserEntityFinder {
     return UserResponseDto.from(user, followers, following, uploads, user.getProfileImgUrl());
   }
 
+  /**
+   * 다른 사용자에게 공개되는 프로필 정보를 조회한다.
+   *
+   * @throws RuntimeException 해당 공개 ID의 사용자가 없는 경우
+   */
+  public UserPublicResponseDto getPublicUserByPublicId(String publicUserId) {
+    User user = findUserEntityByPublicId(publicUserId);
+    int followers = followRepository.countByFollowee_PublicUserId(publicUserId);
+    int following = followRepository.countByFollower_PublicUserId(publicUserId);
+    int uploads = postService.countPost(publicUserId);
+    return UserPublicResponseDto.from(user, followers, following, uploads,
+        user.getProfileImgUrl());
+  }
+
   public User findUserEntity(String PublicUserId) {
     return userRepository.findByPublicUserId(PublicUserId)
         .orElseThrow(() -> new ResourceNotFoundException("user not found"));
@@ -66,11 +81,16 @@ public class UserService implements UserEntityFinder {
         .orElseThrow(() -> new RuntimeException("user not found"));
   }
 
-  // 유저 이름 수정
+  // 유저 프로필 수정
   @Transactional
-  public UserResponseDto updateUserName(String publicUserId, UserNameUpdateDto updateDto) {
+  public UserResponseDto updateUserProfile(String publicUserId, UserProfileUpdateDto updateDto) {
     User user = findUserEntityByPublicId(publicUserId);
-    user.setName(updateDto.getName());
+    if (updateDto.getName() != null) {
+      user.setName(updateDto.getName());
+    }
+    if (updateDto.getIntroduce() != null) {
+      user.setIntroduce(updateDto.getIntroduce());
+    }
     return getUserByPublicId(publicUserId);
   }
 

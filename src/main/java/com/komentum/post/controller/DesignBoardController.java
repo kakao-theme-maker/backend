@@ -12,6 +12,9 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import jakarta.validation.Valid;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
@@ -39,11 +42,14 @@ public class DesignBoardController {
   private final DesignBoardManagementFacade designBoardManagementFacade;
 
   /**
-   * 디자인 에셋 게시글 목록 조회
+   * 활성 에셋이 있는 게시글의 미리보기를 게시글 단위로 페이지 조회한다.
+   * 같은 게시글에 에셋·타입 연결이 여러 개 있어도 한 번만 반환한다.
    */
   @GetMapping
   @Operation(
       summary = "현재 인증된 사용자가 디자인 에셋 게시글 목록을 조회힌다",
+      description = "게시글별로 활성 에셋의 타입을 노출하고, 활성 에셋이 없는 게시글은 목록에서 제외합니다. "
+          + "일부 에셋이 비활성인 게시글의 대표 이미지는 ID가 가장 작은 활성 에셋의 이미지로 대체합니다.",
       parameters = {
           @Parameter(name = "page", in = ParameterIn.QUERY, description = "페이지 번호 (0부터 시작)",
               schema = @Schema(type = "integer", defaultValue = "0", minimum = "0")),
@@ -68,29 +74,45 @@ public class DesignBoardController {
   }
 
   /**
-   * 특정 디자인 에셋 게시글 상세 조회
+   * 활성 에셋의 이미지·타입만 포함한 디자인 게시글 상세 응답을 반환한다.
+   * 게시글이 없거나 모든 에셋이 비활성이면 404로 처리한다.
+   *
+   * @param userDetails 인증된 사용자 정보 (비인증 요청은 null)
    */
   @GetMapping("/{postId}")
-  @Operation(summary = "현재 인증된 사용자가 ID=postId인 특정 디자인 에셋 게시글을 조회한다")
+  @Operation(
+      summary = "인증 여부와 관계없이 ID=postId인 특정 디자인 에셋 게시글을 조회한다",
+      description = "비활성 에셋의 이미지·타입은 제외하며, 일부만 비활성인 경우 대표 이미지는 ID가 가장 작은 활성 에셋의 이미지로 대체합니다. "
+          + "게시글이 없거나 활성 에셋이 하나도 없으면 404를 반환합니다.")
+  @ApiResponses({
+      @ApiResponse(responseCode = "200", description = "디자인 게시글 조회 성공"),
+      @ApiResponse(responseCode = "404", description = "게시글이 없거나 활성 에셋이 하나도 없는 경우")
+  })
   public ResponseEntity<DesignBoardDetailDto> findDesignBoardDetail(
       @PathVariable Long postId,
       @AuthenticationPrincipal CustomUserDetails userDetails
   ) {
     return ResponseEntity.ok(
-        designBoardManagementFacade.findBoardDetail(postId, userDetails.getPublicUserId()));
+        designBoardManagementFacade.findBoardDetail(postId,
+            userDetails == null ? null : userDetails.getPublicUserId()));
   }
 
   /**
-   * 디자인 에셋 게시글 상세 정보 리스트 조회
-   * */
+   * 활성 에셋이 남은 디자인 게시글을 게시글 단위의 상세 페이지로 반환한다.
+   *
+   * @param pinnedPostId 첫 페이지 최상단에 고정할 게시글 ID
+   * @param userDetails 인증된 사용자 정보 (비인증 요청은 null)
+   */
   @GetMapping("/details")
   @Operation(
-      summary = "인증된 사용자가 디자인 에셋 게시글 상세 목록을 조회한다",
+      summary = "인증 여부와 관계없이 디자인 에셋 게시글 상세 목록을 조회한다",
       description = """
-          
+          비활성 에셋의 이미지·타입을 제외하고, 활성 에셋이 없는 게시글은 목록에서 제외합니다.
+          일부 에셋이 비활성인 게시글의 대표 이미지는 ID가 가장 작은 활성 에셋의 이미지로 대체합니다.
+
           [동작 방식]
           - pinnedPostId가 있는 경우
-            - 첫 페이지(page=0)에서 해당 게시글을 최상단에 고정한다.
+            - 활성 에셋이 남아 있는 경우 첫 페이지(page=0)에서 해당 게시글을 최상단에 고정한다.
             - pinnedPostId가 null이 아니라면, pinnedPost 작성자의 게시글만 조회한다.
             - pinnedPost는 page=0일 때만 게시된다.
           - pinnedPostId가 없는 경우
@@ -103,7 +125,8 @@ public class DesignBoardController {
       @AuthenticationPrincipal CustomUserDetails userDetails
   ) {
     List<DesignBoardDetailDto> response = designBoardManagementFacade
-        .findBoardDetails(pageable, pinnedPostId, userDetails.getUsername());
+        .findBoardDetails(pageable, pinnedPostId,
+            userDetails == null ? null : userDetails.getUsername());
     return ResponseEntity.ok(response);
   }
 
@@ -111,9 +134,17 @@ public class DesignBoardController {
    * 디자인 에셋 게시글 생성
    */
   @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-  @Operation(summary = "현재 인증된 사용자가 디자인 에셋 게시글을 작성한다")
+  @Operation(
+      summary = "현재 인증된 사용자가 디자인 에셋 게시글을 작성한다",
+      description = "designComponentMappings에 에셋 ID(designComponentId)와 타입 코드 목록(typeCodes)을 전달합니다. "
+          + "활성 에셋만 연결할 수 있습니다. 요청에 비활성 에셋이 포함되면 404를 반환하며 게시글을 생성하지 않습니다.")
+  @ApiResponses({
+      @ApiResponse(responseCode = "200", description = "디자인 게시글 생성 성공"),
+      @ApiResponse(responseCode = "400", description = "매핑이 비어 있거나 중복되거나 지원하지 않는 타입 코드를 요청한 경우"),
+      @ApiResponse(responseCode = "404", description = "요청한 에셋이 없거나 비활성 상태이거나 타입 엔티티가 없는 경우")
+  })
   public ResponseEntity<DesignBoardDetailDto> createDesignBoard(
-      @RequestPart("boardInfo") DesignBoardCreateDto createDto,
+      @Valid @RequestPart("boardInfo") DesignBoardCreateDto createDto,
       @RequestPart(value = "previewImage", required = false) MultipartFile previewImage,
       @AuthenticationPrincipal CustomUserDetails userDetails
   ) {
@@ -127,10 +158,22 @@ public class DesignBoardController {
    *
    */
   @PatchMapping(value = "/{postId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-  @Operation(summary = "현재 인증된 사용자가 자신이 소유한 ID=postId인 디자인 에셋 게시글을 수정한다")
+  @Operation(
+      summary = "현재 인증된 사용자가 자신이 소유한 ID=postId인 디자인 에셋 게시글을 수정한다",
+      description = """
+          현재 연결된 비활성 에셋은 유지할 수 있지만, 수정 결과에 활성 에셋이 하나 이상 있어야 합니다.
+          비활성 에셋의 신규 연결이나 제거 후 재연결은 404를 반환합니다.
+          designComponentMappings에는 에셋 ID(designComponentId)와 타입 코드 목록(typeCodes)을 전달합니다.
+          designComponentMappings를 생략하거나 null로 보내면 기존 연결을 유지하고, 빈 목록은 400을 반환합니다.
+          """)
+  @ApiResponses({
+      @ApiResponse(responseCode = "200", description = "디자인 게시글 수정 성공"),
+      @ApiResponse(responseCode = "400", description = "매핑이 비어 있거나 중복되거나 지원하지 않는 타입 코드를 요청한 경우"),
+      @ApiResponse(responseCode = "404", description = "게시글·요청 에셋·타입 엔티티가 없거나, 비활성 에셋을 새로 연결하거나, 수정 결과에 활성 에셋이 없는 경우")
+  })
   public ResponseEntity<DesignBoardDetailDto> updateDesignBoard(
       @PathVariable Long postId,
-      @RequestPart(value = "boardInfo") DesignBoardUpdateDto updateDto,
+      @Valid @RequestPart(value = "boardInfo") DesignBoardUpdateDto updateDto,
       @RequestPart(value = "previewImage", required = false) MultipartFile previewImage,
       @AuthenticationPrincipal CustomUserDetails userDetails
   ) {

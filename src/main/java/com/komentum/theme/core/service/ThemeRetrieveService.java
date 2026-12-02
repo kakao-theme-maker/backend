@@ -44,9 +44,13 @@ public class ThemeRetrieveService {
   }
 
   @Transactional(readOnly = true)
-  public List<ThemeComponentDto> getThemesByUserEmail(String userEmail, Pageable pageable) {
-    return convertToDtosWithPreviewImages(themeComponentRepository.findByUserEmail(userEmail,
-        pageable));
+  public List<ThemeComponentDto> findByPublicUserId(String publicUserId, Pageable pageable) {
+    User client = userEntityFinder.findUserEntity(publicUserId);
+    ThemeSearchCondition condition = new ThemeSearchCondition();
+    condition.withPublicUserId(publicUserId);
+    List<ThemeComponent> themeComponents = themeComponentRepositorySupport.findAllThemesByCondition(
+        pageable, client, condition, List.of(ThemeSortType.CREATED_DESC));
+    return convertToDtosWithPreviewImages(themeComponents);
   }
 
   @Transactional(readOnly = true)
@@ -63,6 +67,12 @@ public class ThemeRetrieveService {
   }
 
   @Transactional(readOnly = true)
+  public ThemeComponent fetchJoinWithUser(Integer id) {
+    return themeComponentRepository.fetchJoinWithUserById(id)
+        .orElseThrow(() -> new ResourceNotFoundException("Theme not found with id : " + id));
+  }
+
+  @Transactional(readOnly = true)
   public List<ThemeComponentDto> getCompletedThemes(Pageable pageable) {
     List<ThemeComponent> completedThemes = themeComponentRepository.findByIsDoneTrue(pageable);
     return convertToDtosWithPreviewImages(completedThemes);
@@ -70,8 +80,8 @@ public class ThemeRetrieveService {
 
   @Transactional(readOnly = true)
   public List<ThemeComponentDto> getCompletedThemesByUser(String userEmail, Pageable pageable) {
-    List<ThemeComponent> completedThemes = themeComponentRepository.findByIsDoneTrueAndUserEmail(
-        userEmail, pageable);
+    List<ThemeComponent> completedThemes = themeComponentRepository
+        .findByIsDoneTrueAndUser_UserEmail(userEmail, pageable);
     return convertToDtosWithPreviewImages(completedThemes);
   }
 
@@ -83,7 +93,7 @@ public class ThemeRetrieveService {
 
   private List<ThemeComponentDto> convertToDtosWithPreviewImages(
       List<ThemeComponent> themeComponents) {
-    Map<Integer, String> previewImages = themeImageService.findThemePreviewImages(
+    Map<Integer, String> previewImages = themeImageService.findThemePreviewImageUrls(
         themeComponents.stream()
             .map(ThemeComponent::getThemeComponentId)
             .toList());
@@ -103,7 +113,7 @@ public class ThemeRetrieveService {
 
   @Transactional(readOnly = true)
   public List<ThemePreviewDto> findPopularThemeList(Pageable pageable, String userIdentifier) {
-    User client = userEntityFinder.findUserEntity(userIdentifier);
+    User client = userIdentifier != null ? userEntityFinder.findUserEntity(userIdentifier) : null;
     ThemeSearchCondition condition = new ThemeSearchCondition();
     List<ThemeComponent> themeComponents = themeComponentRepositorySupport.findAllThemesByCondition(
         pageable,
@@ -133,13 +143,20 @@ public class ThemeRetrieveService {
     List<Integer> themeIds = themeComponents.stream()
         .map(ThemeComponent::getThemeComponentId)
         .toList();
-    Map<Integer, String> themeImageMap = themeImageService.findThemePreviewImages(themeIds);
+    Map<Integer, String> themeImageMap = themeImageService.findThemePreviewImageUrls(themeIds);
     return themeComponents.stream().map(tc -> {
       String previewImageUrl = themeImageMap.get(tc.getThemeComponentId());
       return ThemePreviewDto.from(tc, previewImageUrl);
     }).toList();
   }
 
+  /**
+   * 테마의 메타데이터와 TypeCode별 이미지·StyleCode별 색상 정보를 상세 응답으로 구성한다.
+   * 기존 테마의 구성을 보존하기 위해 비활성 컴포넌트의 연결도 포함하며,
+   * 이미지 연결을 모두 제거한 테마는 빈 이미지 맵을 반환한다.
+   *
+   * @throws CustomEntityNotFoundException 테마가 존재하지 않는 경우
+   */
   @Transactional(readOnly = true)
   public ThemeDetailResponse findThemeDetail(Integer themeComponentId) {
     ThemeComponent themeComponent = getThemeEntityById(themeComponentId);

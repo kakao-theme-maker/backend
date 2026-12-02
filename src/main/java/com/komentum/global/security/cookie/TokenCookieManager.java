@@ -20,7 +20,7 @@ public class TokenCookieManager {
         .secure(authProperty.getWithHttps())
         .path("/")
         .maxAge(maxAge)
-        .sameSite("Strict")
+        .sameSite(authProperty.getSameSite())
         .build();
   }
 
@@ -31,7 +31,7 @@ public class TokenCookieManager {
         .secure(authProperty.getWithHttps())
         .path("/")
         .maxAge(maxAge)
-        .sameSite("Strict")
+        .sameSite(authProperty.getSameSite())
         .build();
   }
 
@@ -49,6 +49,15 @@ public class TokenCookieManager {
         authProperty.getRefreshTokenExpiresIn());
     response.addHeader(HttpHeaders.SET_COOKIE, accessTokenCookie.toString());
     response.addHeader(HttpHeaders.SET_COOKIE, refreshTokenCookie.toString());
+  }
+
+  /**
+   * 쿠키에 게스트 토큰을 추가한다
+   * */
+  public void addGuestTokenOnCookie(HttpServletResponse response, String guestToken) {
+    ResponseCookie accessTokenCookie = generateAccessTokenCookie(guestToken,
+        authProperty.getGuestTokenExpiresIn());
+    response.addHeader(HttpHeaders.SET_COOKIE, accessTokenCookie.toString());
   }
 
   /**

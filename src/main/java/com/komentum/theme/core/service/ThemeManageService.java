@@ -1,30 +1,17 @@
 package com.komentum.theme.core.service;
 
-import com.komentum.designcomponent.domain.ColorStyle;
-import com.komentum.designcomponent.domain.ComponentType;
-import com.komentum.designcomponent.domain.DesignComponent;
-import com.komentum.designcomponent.repository.ColorStyleRepository;
+import com.komentum.global.domain.policy.OwnerAdminPolicy;
 import com.komentum.global.exception.ResourceNotFoundException;
-import com.komentum.global.utils.NumberUtils;
 import com.komentum.theme.core.domain.ThemeComponent;
-import com.komentum.theme.core.domain.ThemeImage;
-import com.komentum.theme.core.domain.ThemeStyle;
-import com.komentum.theme.core.dto.CreateThemeRequest;
 import com.komentum.theme.core.dto.ThemeComponentDto;
 import com.komentum.theme.core.mapper.ThemeComponentMapper;
-import com.komentum.theme.core.mapper.ThemeImageMapper;
-import com.komentum.theme.core.mapper.ThemeStyleMapper;
 import com.komentum.theme.core.repository.ThemeComponentRepository;
 import com.komentum.theme.core.repository.ThemeImageRepository;
 import com.komentum.theme.core.repository.ThemeStyleRepository;
 import com.komentum.user.domain.User;
-import com.komentum.user.service.UserEntityFinder;
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceContext;
-import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,45 +19,11 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ThemeManageService {
 
-  @PersistenceContext
-  private EntityManager em;
-
   private final ThemeComponentRepository themeComponentRepository;
   private final ThemeStyleRepository themeStyleRepository;
   private final ThemeImageRepository themeImageRepository;
-  private final ColorStyleRepository colorStyleRepository;
   private final ThemeComponentMapper themeComponentMapper;
-  private final ThemeStyleMapper themeStyleMapper;
-  private final ThemeImageMapper themeImageMapper;
-  private final UserEntityFinder userEntityFinder;
-
-  @Transactional
-  void applyThemeImageAndStyle(ThemeComponent themeComponent, CreateThemeRequest request) {
-    // 기존 theme image와 style 조회
-    Set<ThemeImage> currentImages = themeComponent.getThemeImages();
-    Set<ThemeStyle> currentStyles = themeComponent.getThemeStyles();
-    // 요청으로 받은 theme image와 style을 Entity로 변환
-    Set<ThemeImage> requestedImages = request.getImages().stream().map(ti -> {
-      ComponentType componentType = em.getReference(ComponentType.class, ti.getComponentTypeId());
-      DesignComponent designComponent = em.getReference(DesignComponent.class,
-          ti.getDesignComponentId());
-      return themeImageMapper.convertToTransientEntity(componentType, designComponent);
-    }).collect(Collectors.toSet());
-    Set<ThemeStyle> requestedStyles = request.getStyles().stream().map(ts -> {
-      ColorStyle colorStyle = em.getReference(ColorStyle.class, ts.getColorStyleId());
-      return themeStyleMapper.convertToTransientEntity(ts, colorStyle);
-    }).collect(Collectors.toSet());
-    // 기존 theme image / style에 있지만 요청받은 theme image / style에 없는 데이터 제거
-    currentImages.retainAll(requestedImages);
-    currentStyles.retainAll(requestedStyles);
-    em.flush();
-    // 요청 받은 theme image / style 중 현재 theme image / style에 있는 것을 제거하여 중복 제거
-    requestedImages.removeAll(currentImages);
-    requestedStyles.removeAll(currentStyles);
-    // 새로운 theme image / style을 themeComponent에 추가
-    requestedImages.forEach(themeComponent::addThemeImage);
-    requestedStyles.forEach(themeComponent::addThemeStyle);
-  }
+  private final OwnerAdminPolicy ownerAdminPolicy;
 
   @Transactional
   public ThemeComponent createNewTheme(User targetUser) {
@@ -78,7 +31,7 @@ public class ThemeManageService {
     return themeComponentRepository.save(
         ThemeComponent.builder()
             .themeName(randomThemeName)
-            .userEmail(targetUser.getUserEmail())
+            .user(targetUser)
             .versionName(randomThemeName + ".0.0.1")
             .versionNumber("1")
             .isPublic(true)
@@ -87,32 +40,36 @@ public class ThemeManageService {
     );
   }
 
+  /**
+   * 지정된 이름으로 새로운 테마를 생성한다. 이름이 없으면 임의의 이름을 부여한다.
+   *
+   * @param targetUser 테마 제작자로 설정할 사용자
+   * @param themeName  테마 이름, null이거나 공백이면 임의의 이름을 사용한다
+   * @return 생성된 ThemeComponent
+   */
   @Transactional
-  public ThemeComponentDto updateTheme(Integer id, CreateThemeRequest request) {
-    // 저장된 테마 조회
-    ThemeComponent themeComponent = themeComponentRepository.findById(id)
-        .orElseThrow(() -> new ResourceNotFoundException("Theme not found with id: " + id));
-    // 기본 정보 업데이트
-    themeComponent.setThemeName(request.getThemeName());
-    themeComponent.setVersionName(request.getVersionName());
-    if (request.getIsPublic() != null) {
-      themeComponent.setIsPublic(request.getIsPublic());
+  public ThemeComponent createNewTheme(User targetUser, String themeName) {
+    ThemeComponent themeComponent = createNewTheme(targetUser);
+    if (themeName != null && !themeName.isBlank()) {
+      themeComponent.setThemeName(themeName);
     }
-    if (NumberUtils.isNumericString(themeComponent.getVersionNumber())) {
-      themeComponent.setVersionNumber(themeComponent.getVersionNumber() + 1);
-    } else {
-      throw new RuntimeException("Version number is not numeric");
-    }
-    // 테마 스타일과 이미지 갱신
-    applyThemeImageAndStyle(themeComponent, request);
-    // 결과 반환
-    return themeComponentMapper.convertToDto(themeComponentRepository.save(themeComponent));
+    return themeComponent;
   }
 
+  /**
+   * 소유자 또는 관리자의 권한을 확인한 뒤 테마와 관련 스타일·이미지 연결을 삭제한다.
+   *
+   * @param id 삭제할 테마 ID
+   * @throws ResourceNotFoundException 테마가 존재하지 않는 경우
+   * @throws AccessDeniedException 현재 사용자가 테마 소유자도 관리자도 아닌 경우
+   */
   @Transactional
   public void deleteTheme(Integer id) {
     ThemeComponent themeComponent = themeComponentRepository.findById(id)
         .orElseThrow(() -> new ResourceNotFoundException("Theme not found with id: " + id));
+    if (!ownerAdminPolicy.validate(themeComponent.getUser())) {
+      throw new AccessDeniedException("failed to delete theme : invalid user or role");
+    }
     // 먼저 관련된 테마 스타일과 테마 이미지를 삭제
     themeStyleRepository.deleteByThemeComponentId(id);
     themeImageRepository.deleteByThemeComponentId(id);
