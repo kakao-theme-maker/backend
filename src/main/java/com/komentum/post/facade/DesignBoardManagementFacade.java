@@ -1,11 +1,17 @@
 package com.komentum.post.facade;
 
-import com.komentum.global.utils.FileManager;
+import com.komentum.designcomponent.domain.DesignComponent;
+import com.komentum.designcomponent.enums.TypeCode;
+import com.komentum.designcomponent.enums.TypeCodeGroup;
+import com.komentum.designcomponent.service.ComponentTypeService;
+import com.komentum.designcomponent.service.DesignComponentService;
 import com.komentum.global.exception.ResourceNotFoundException;
+import com.komentum.global.utils.FileManager;
 import com.komentum.post.domain.DesignBoard;
 import com.komentum.post.domain.Post;
 import com.komentum.post.domain.Tag;
 import com.komentum.post.domain.enums.PostType;
+import com.komentum.post.dto.DesignBoardDownloadDto;
 import com.komentum.post.dto.DesignBoardDto.DesignBoardCreateDto;
 import com.komentum.post.dto.DesignBoardDto.DesignBoardDetailDto;
 import com.komentum.post.dto.DesignBoardDto.DesignBoardPreviewDto;
@@ -19,21 +25,22 @@ import com.komentum.post.service.PostService;
 import com.komentum.post.service.TagService;
 import com.komentum.post.service.enums.PostSortType;
 import com.komentum.post.service.transaction.DesignBoardTransactionService;
-import com.komentum.designcomponent.domain.DesignComponent;
-import com.komentum.designcomponent.enums.TypeCode;
-import com.komentum.designcomponent.service.DesignComponentService;
-import com.komentum.designcomponent.service.ComponentTypeService;
 import com.komentum.user.domain.User;
 import com.komentum.user.service.UserEntityFinder;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Comparator;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Pageable;
@@ -187,6 +194,66 @@ public class DesignBoardManagementFacade {
   }
 
   /**
+   * 게시글의 활성 에셋 이미지를 zip으로 묶어 스트리밍하는 다운로드 결과를 만든다.
+   * 대상 조회는 요청 스레드에서 끝내고, 스트리밍 단계에서는 파일명 DTO와 저장소만 사용한다.
+   * 저장소에서 열 수 없는 파일은 경고 로그를 남기고 건너뛴다.
+   *
+   * @param postId 게시글 ID
+   * @param typeCodeGroup 다운로드 대상 대분류 (null이면 전체)
+   * @throws ResourceNotFoundException 다운로드할 활성 에셋이 없는 경우
+   */
+  public DesignBoardDownloadDto.Result downloadDesignBoardAssets(Long postId,
+      TypeCodeGroup typeCodeGroup) {
+    List<DesignBoardDownloadDto.Entry> entries =
+        designBoardService.findDownloadEntries(postId, typeCodeGroup);
+    // 파일명 : design-board-{id}-{대분류명}.zip
+    String typeCodeGroupName = typeCodeGroup == null ? "" : "-" + typeCodeGroup.name();
+    String downloadFileName = "design-board-" + postId + typeCodeGroupName + ".zip";
+    return new DesignBoardDownloadDto.Result(
+        downloadFileName,
+        outputStream -> writeZip(postId, entries, outputStream));
+  }
+
+  /**
+   * 파일을 하나씩 열어 zip에 기록한다. 열기에 실패하면 해당 엔트리만 건너뛰고,
+   * 기록 중 발생한 I/O 오류(클라이언트 중단 포함)는 그대로 전파한다.
+   */
+  private void writeZip(Long postId, List<DesignBoardDownloadDto.Entry> entries,
+      OutputStream outputStream) throws IOException {
+    try (ZipOutputStream zipOutputStream = new ZipOutputStream(outputStream)) {
+      for (DesignBoardDownloadDto.Entry entry : entries) {
+        InputStream inputStream = openOrNull(postId, entry);
+        if (inputStream == null) {
+          continue;
+        }
+        try (inputStream) {
+          zipOutputStream.putNextEntry(new ZipEntry(entry.entryPath()));
+          inputStream.transferTo(zipOutputStream);
+          zipOutputStream.closeEntry();
+        }
+      }
+    }
+  }
+
+  /**
+   * 누락된 이미지라면 경고 로그를 출력하고, 아니라면 InputStream을 반환한다
+   * */
+  private InputStream openOrNull(Long postId, DesignBoardDownloadDto.Entry entry) {
+    try {
+      InputStream inputStream = fileManager.download(entry.fileName());
+      if (inputStream == null) {
+        log.warn("디자인 게시글 다운로드 파일 누락: postId={}, designComponentId={}, fileName={}",
+            postId, entry.designComponentId(), entry.fileName());
+      }
+      return inputStream;
+    } catch (Exception e) {
+      log.warn("디자인 게시글 다운로드 파일 읽기 실패: postId={}, designComponentId={}, fileName={}",
+          postId, entry.designComponentId(), entry.fileName(), e);
+      return null;
+    }
+  }
+
+  /**
    * 기존 활성 에셋에 게시글을 연결하고 대표 이미지·태그를 저장한다.
    * 에셋 자체는 생성하지 않으며, 이미지 저장 전에 신규 연결의 활성 여부를 검증한다.
    *
@@ -239,7 +306,8 @@ public class DesignBoardManagementFacade {
         : resolveDesignBoards(updateDto.getDesignComponentMappings());
     List<DesignComponent> requestedComponents = null;
     if (requestedMappings != null) {
-      requestedComponents = requestedMappings.stream().map(DesignBoard::getDesignComponent).toList();
+      requestedComponents = requestedMappings.stream().map(DesignBoard::getDesignComponent)
+          .toList();
       Set<Integer> existingIds = existingBoards
           .stream().map(board -> board.getDesignComponent().getDesignComponentId())
           .collect(Collectors.toSet());
@@ -262,9 +330,9 @@ public class DesignBoardManagementFacade {
     // 비활성 연결을 모두 제거하면 기존 합성 이미지가 다시 노출되므로 활성 에셋의 별도 복사본으로 교체한다.
     if (newImageName == null && requestedComponents != null
         && existingBoards.stream()
-            .anyMatch(board -> !Boolean.TRUE.equals(board.getDesignComponent().getIsActive()))
+        .anyMatch(board -> !Boolean.TRUE.equals(board.getDesignComponent().getIsActive()))
         && requestedComponents.stream()
-            .allMatch(component -> Boolean.TRUE.equals(component.getIsActive()))) {
+        .allMatch(component -> Boolean.TRUE.equals(component.getIsActive()))) {
       // 요청 목록의 순서와 관계없이 같은 에셋을 고르도록 최소 ID를 사용한다.
       DesignComponent previewComponent = requestedComponents.stream()
           .min(Comparator.comparing(DesignComponent::getDesignComponentId)).orElseThrow();

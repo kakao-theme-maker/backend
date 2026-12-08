@@ -1,24 +1,27 @@
 package com.komentum.post.service;
 
+import com.komentum.designcomponent.domain.ComponentType;
+import com.komentum.designcomponent.domain.DesignComponent;
+import com.komentum.designcomponent.enums.TypeCode;
+import com.komentum.designcomponent.enums.TypeCodeGroup;
+import com.komentum.global.exception.ResourceNotFoundException;
 import com.komentum.post.domain.DesignBoard;
 import com.komentum.post.domain.Post;
 import com.komentum.post.domain.QDesignBoard;
+import com.komentum.post.dto.DesignBoardDownloadDto;
 import com.komentum.post.dto.DesignBoardDto.DesignComponentMappingDto;
 import com.komentum.post.dto.query.DesignBoardQuery;
 import com.komentum.post.repository.DesignBoardRepository;
 import com.komentum.post.repository.DesignBoardRepositorySupport;
 import com.komentum.post.service.condition.PostSearchCondition;
 import com.komentum.post.service.enums.PostSortType;
-import com.komentum.designcomponent.domain.DesignComponent;
-import com.komentum.designcomponent.domain.ComponentType;
-import com.komentum.designcomponent.enums.TypeCode;
-import com.komentum.global.exception.ResourceNotFoundException;
 import com.komentum.user.domain.User;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -116,6 +119,49 @@ public class DesignBoardService {
         .min(Comparator.comparing(DesignComponent::getDesignComponentId))
         .map(DesignComponent::getFileName)
         .orElse(null);
+  }
+
+  /**
+   * 게시글의 활성 에셋 이미지를 zip 내부 경로({대분류}/{typeCode}_{파일명})와 함께 조회한다.
+   * 비활성 에셋과 파일명이 없는 에셋은 제외하며, 그룹이 null이면 전체 대분류를 대상으로 한다.
+   * 같은 경로의 항목은 한 번만 포함해 zip 엔트리 중복을 막는다.
+   *
+   * @param postId 게시글 ID
+   * @param typeCodeGroup 다운로드 대상 대분류 (null이면 전체)
+   * @throws IllegalArgumentException 게시글 ID가 null인 경우
+   * @throws ResourceNotFoundException 다운로드할 활성 에셋이 하나도 없는 경우
+   */
+  @Transactional(readOnly = true)
+  public List<DesignBoardDownloadDto.Entry> findDownloadEntries(Long postId,
+      TypeCodeGroup typeCodeGroup) {
+    if (postId == null) {
+      throw new IllegalArgumentException("postId is required");
+    }
+    Map<String, DesignBoardDownloadDto.Entry> entries = new LinkedHashMap<>();
+    for (DesignBoard board : designBoardRepository.findWithDesignComponentByPost_PostIdIn(
+        List.of(postId))) {
+      DesignComponent component = board.getDesignComponent();
+      TypeCode typeCode = board.getComponentType().getTypeCode();
+      // 비활성, 조회 불가, 조회대상 대분류가 아닌 에셋은 조회 대상에서 제외
+      if (!Boolean.TRUE.equals(component.getIsActive())
+          || component.getFileName() == null || component.getFileName().isBlank()
+          || (typeCodeGroup != null && typeCode.getTypeCodeGroup() != typeCodeGroup)) {
+        continue;
+      }
+      // Window 경로 구분자(\)를 Unix(/)로 바꾸고, 파일명만 추출
+      String normalizedFileName = component.getFileName().replace('\\', '/');
+      normalizedFileName = normalizedFileName.substring(normalizedFileName.lastIndexOf('/') + 1);
+      // entryPath : {typeCodeGroupName}/{typeCode}_{fileName}
+      String entryPath = typeCode.getTypeCodeGroup().name() + "/" +
+          typeCode.getTypeCode() + "_" + normalizedFileName;
+      entries.putIfAbsent(entryPath, new DesignBoardDownloadDto.Entry(
+          component.getDesignComponentId(), component.getFileName(), entryPath));
+    }
+    if (entries.isEmpty()) {
+      throw new ResourceNotFoundException(
+          "No downloadable design assets found with post id: " + postId);
+    }
+    return List.copyOf(entries.values());
   }
 
   @Transactional(readOnly = true)
