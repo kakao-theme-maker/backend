@@ -1,6 +1,11 @@
 package com.komentum.post.controller;
 
 import com.komentum.designcomponent.enums.TypeCode;
+import com.komentum.designcomponent.enums.TypeCodeGroup;
+import com.komentum.post.dto.DesignBoardDownloadDto;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import com.komentum.global.dto.CustomUserDetails;
 import com.komentum.post.dto.DesignBoardDto.DesignBoardCreateDto;
 import com.komentum.post.dto.DesignBoardDto.DesignBoardDetailDto;
@@ -95,6 +100,39 @@ public class DesignBoardController {
     return ResponseEntity.ok(
         designBoardManagementFacade.findBoardDetail(postId,
             userDetails == null ? null : userDetails.getPublicUserId()));
+  }
+
+  /**
+   * 게시글의 활성 에셋 이미지를 zip 파일 하나로 내려준다.
+   *
+   * @param typeCodeGroup 다운로드할 대분류 (생략하면 전체)
+   */
+  @GetMapping("/{postId}/download")
+  @Operation(
+      summary = "인증 여부와 관계없이 ID=postId인 디자인 에셋 게시글의 이미지를 zip으로 다운로드한다",
+      description = """
+          활성 에셋 이미지만 포함하며 대표 이미지는 포함하지 않습니다.
+          typeCodeGroup을 지정하면 해당 대분류의 이미지만, 생략하면 전체 이미지를 내려줍니다.
+          zip 내부 경로는 {typeCodeGroup}/{typeCode}_{파일명}입니다. (typeCode는 camelCase 문자열)
+          저장소에서 읽을 수 없는 파일은 서버 로그를 남기고 zip에서 제외합니다.
+          """)
+  @ApiResponses({
+      @ApiResponse(responseCode = "200", description = "zip 다운로드 성공"),
+      @ApiResponse(responseCode = "400", description = "지원하지 않는 typeCodeGroup을 요청한 경우"),
+      @ApiResponse(responseCode = "404", description = "게시글이 없거나 다운로드할 활성 에셋이 없는 경우")
+  })
+  public ResponseEntity<StreamingResponseBody> downloadDesignBoardAssets(
+      @PathVariable Long postId,
+      @Parameter(description = "다운로드할 대분류 (생략 시 전체)")
+      @RequestParam(value = "typeCodeGroup", required = false) TypeCodeGroup typeCodeGroup
+  ) {
+    DesignBoardDownloadDto.Result result =
+        designBoardManagementFacade.downloadDesignBoardAssets(postId, typeCodeGroup);
+    return ResponseEntity.ok()
+        .contentType(MediaType.parseMediaType("application/zip"))
+        .header(HttpHeaders.CONTENT_DISPOSITION,
+            ContentDisposition.attachment().filename(result.zipFileName()).build().toString())
+        .body(result.body());
   }
 
   /**
