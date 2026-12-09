@@ -108,11 +108,11 @@ src/main/java/com/komentum
 
 ### 설정 파일
 
-Gradle 빌드와 실행 과정은 다음 설정 파일을 `src/main/resources` 또는 `src/test/resources`로 복사하도록 구성되어 있습니다.
+로컬 `bootRun`은 설정 서브모듈을 외부 설정 경로로 읽습니다. 배포 컨테이너는 같은 디렉터리의 공통 설정과 선택한 프로필 파일을 `/app/config`에 마운트합니다.
 
 ```text
 backend_config/dev/monolithic/application.yml
-backend_config/dev/monolithic/application-test.yml
+backend_config/dev/monolithic/application-{dev,prod}.yml
 ```
 
 로컬 실행 전 `application.yml`에는 최소한 다음 값이 필요합니다.
@@ -179,7 +179,7 @@ MYSQL_DATABASE=theme_database
 MYSQL_ROOT_HOST=%
 ```
 
-Docker 이미지 빌드 시 Gradle이 `backend_config`의 설정 파일을 복사하므로, 배포 환경에서는 설정 파일과 secret 관리 방식을 먼저 확정해야 합니다.
+배포 이미지는 테스트가 통과한 JAR를 사용합니다. 환경 설정과 서명 키는 서버에서 제공합니다.
 
 ## 테스트
 
@@ -189,7 +189,7 @@ Docker 이미지 빌드 시 Gradle이 `backend_config`의 설정 파일을 복�
 ./gradlew test
 ```
 
-테스트는 JUnit 5 기반이며 H2와 Embedded Redis를 사용합니다. Gradle의 `copyTestConfig` task가 `backend_config/dev/monolithic/application-test.yml`을 `src/test/resources`로 복사하므로, 해당 설정 파일이 없으면 테스트가 시작 전에 실패할 수 있습니다.
+테스트는 저장소의 `automated-test` 설정, H2, Embedded Redis를 사용합니다. Flyway 검증에는 Docker의 MySQL 8.0.46이 필요합니다. Android 통합 테스트는 Docker 빌더와 테스트용 `release.jks`를 사용하며, CI에서 생성하는 키의 디렉터리를 `THEME_ANDROID_KEYSTORE_TEST_HOST_PATH`로 전달합니다.
 
 테스트 작성 시 권장 기준은 다음과 같습니다.
 

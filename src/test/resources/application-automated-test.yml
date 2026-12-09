@@ -1,0 +1,164 @@
+server:
+  external-domain: http://localhost:8080
+
+spring:
+  flyway:
+    enabled: false
+  datasource:
+    url: jdbc:h2:mem:test;MODE=MySQL
+    driver-class-name: org.h2.Driver
+    username: test
+    password: test
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    properties:
+      hibernate:
+        format_sql: true
+        highlight_sql: true
+        user_sql_comments: true
+  data:
+    redis:
+      host: localhost
+      port: 6379
+  security:
+    oauth2:
+      client:
+        registration:
+          kakao:
+            client-id: test-client-id
+            client-secret: test-client-secret
+            redirect-uri: http://localhost:8080/login/oauth2/code/kakao
+            client-authentication-method: client_secret_post
+            authorization-grant-type: authorization_code
+            scope:
+              - profile_nickname
+              - profile_image
+              - account_email
+            client-name: kakao
+        provider:
+          kakao:
+            authorization-uri: https://kauth.kakao.com/oauth/authorize
+            token-uri: https://kauth.kakao.com/oauth/token
+            user-info-uri: https://kapi.kakao.com/v2/user/me
+            user-name-attribute: id
+
+jwt:
+  secret: dGVzdHRlc3R0ZXN0dGVzdHRlc3R0ZXN0dGVzdHRlc3R0ZXN0dGVzdHRlc3R0ZXN0dGVzdHRlc3R0ZXN0dGVzdA==
+
+security:
+  permit-all:
+    GET:
+      - pattern: /api/theme-boards
+      - pattern: '^/api/theme-boards/\d+$'
+        matcher: REGEX
+      - pattern: /api/theme-boards/recommended
+      - pattern: /api/theme-boards/popular
+      - pattern: /api/theme-boards/details
+      - pattern: /api/design-boards
+      - pattern: /api/design-boards/details
+      - pattern: '^/api/design-boards/\d+$'
+        matcher: REGEX
+      - pattern: '^/api/posts/comments/\d+$'
+        matcher: REGEX
+      - pattern: '^/api/posts/\d+/comments$'
+        matcher: REGEX
+      - pattern: '^/api/comments/\d+/like$'
+        matcher: REGEX
+      - pattern: '^/api/themes/\d+$'
+        matcher: REGEX
+      - pattern: /api/themes
+      - pattern: /api/themes/user/*
+      - pattern: /api/themes/public
+      - pattern: /api/themes/popular
+      - pattern: /api/themes/completed
+      - pattern: /api/themes/completed/user/*
+      - pattern: '^/api/design-components/\d+$'
+        matcher: REGEX
+      - pattern: /api/design-components
+      - pattern: '^/api/design-components/user/[^/]+$'
+        matcher: REGEX
+      - pattern: '^/api/design-components/component-types/\d+$'
+        matcher: REGEX
+      - pattern: /api/component-types
+      - pattern: /api/color-styles
+      - pattern: '^/api/posts/\d+/prefer$'
+        matcher: REGEX
+      - pattern: '^/api/users/(?!me/)[^/?]+/upload-posts(?:\?.*)?$'
+        matcher: REGEX
+    POST:
+      - pattern: /login/oauth2/**
+      - pattern: /api/auth/local/sign-up
+      - pattern: /api/auth/local/sign-in
+      - pattern: /api/auth/reissue
+      - pattern: /api/guest-tokens
+  guest:
+    GET:
+      - pattern: '^/api/themes/\d+/download$'
+        matcher: REGEX
+      - pattern: '^/api/theme-builds/\d+$'
+        matcher: REGEX
+      - pattern: /api/users/me/custom-components
+      - pattern: /api/design-components/uploaded
+      - pattern: /api/users/me
+    POST:
+      - pattern: /api/themes
+      - pattern: /api/themes/clone
+      - pattern: /api/design-components
+      - pattern: /api/design-components/bulk
+      - pattern: '^/api/themes/\d+/builds$'
+        matcher: REGEX
+    PUT:
+      - pattern: '^/api/themes/\d+$'
+        matcher: REGEX
+      - pattern: '^/api/design-components/\d+$'
+        matcher: REGEX
+    DELETE:
+      - pattern: '^/api/themes/\d+$'
+        matcher: REGEX
+      - pattern: '^/api/design-components/\d+$'
+        matcher: REGEX
+  admin-only:
+    POST:
+      - pattern: /api/themes/default/seed
+      - pattern: /api/color-styles/**
+      - pattern: /api/component-types/**
+      - pattern: /api/platform-component-types/**
+      - pattern: /api/platform-color-styles/**
+    PUT: &adminCatalogRules
+      - pattern: /api/color-styles/**
+      - pattern: /api/component-types/**
+      - pattern: /api/platform-component-types/**
+      - pattern: /api/platform-color-styles/**
+    DELETE: *adminCatalogRules
+  allowed-origin-list:
+    - http://localhost:3000
+
+test-user:
+  user-email: test@example.com
+  password: test-password
+  public-user-id: 00000000-0000-0000-0000-000000000001
+
+file:
+  base-url: http://localhost:8080
+  storage: local
+
+auth:
+  access-token-expires-in: 360000
+  refresh-token-expires-in: 360000
+  guest-token-expires-in: 7200
+  oauth2-redirect-url: http://localhost:3000
+  with-https: false
+  same-site: Lax
+
+theme:
+  android:
+    base-path: ${THEME_ANDROID_BASE_PATH:${java.io.tmpdir}}
+    docker:
+      image: louie8821/android-apk-builder
+      tag: latest@sha256:a01c88b82d930b081cde55b74ed4ca29ff7b3a1fce53f02213cccd3f12bf0a03
+    signing:
+      key-alias: ${THEME_ANDROID_KEY_ALIAS:release}
+      keystore-password: ${THEME_ANDROID_KEYSTORE_PASSWORD:123456}
+      key-password: ${THEME_ANDROID_KEY_PASSWORD:123456}
+      keystore-host-path: ${THEME_ANDROID_KEYSTORE_TEST_HOST_PATH:${user.dir}/build/test-keystore}
