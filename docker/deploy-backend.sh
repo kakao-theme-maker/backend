@@ -1,305 +1,53 @@
 #!/usr/bin/env bash
+set -euo pipefail
 
-set -Eeuo pipefail
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-readonly SCRIPT_DIR
-readonly COMPOSE_FILE="${COMPOSE_FILE:-${SCRIPT_DIR}/docker-compose.deploy.yml}"
-readonly COMPOSE_PROD_FILE="${COMPOSE_PROD_FILE:-${SCRIPT_DIR}/docker-compose.deploy.prod.yml}"
-readonly COMPOSE_ENV_FILE="${COMPOSE_ENV_FILE:-${SCRIPT_DIR}/backend.env}"
-readonly BACKEND_CONFIG_DIR="${BACKEND_CONFIG_DIR_OVERRIDE:-${SCRIPT_DIR}/backend_config}"
-readonly HEALTH_TIMEOUT_SECONDS="${HEALTH_TIMEOUT_SECONDS:-120}"
-readonly HEALTH_POLL_INTERVAL_SECONDS="${HEALTH_POLL_INTERVAL_SECONDS:-5}"
-readonly DEPLOY_SEQUENCE="${DEPLOY_SEQUENCE:-}"
-readonly DEPLOY_SEQUENCE_FILE="${DEPLOY_SEQUENCE_FILE:-${SCRIPT_DIR}/.backend-deploy-sequence}"
-readonly IMMUTABLE_IMAGE_PATTERN='^ghcr\.io/kakao-theme-maker/backend@sha256:[0-9a-f]{64}$'
-readonly BACKEND_CONFIG_SHA_PATTERN='^[0-9a-f]{40}$'
-
-if [[ $# -ne 3 ]]; then
-  echo "Usage: $0 ghcr.io/kakao-theme-maker/backend@sha256:<digest> <dev|prod> <backend-config-sha>" >&2
+# CI가 넘긴 커밋 SHA 태그와 배포 환경(dev/prod)만 허용한다.
+if [[ $# != 2 || ! $1 =~ ^ghcr\.io/kakao-theme-maker/backend:sha-[0-9a-f]{40}$ || ! $2 =~ ^(dev|prod)$ ]]; then
+  echo "Usage: $0 ghcr.io/kakao-theme-maker/backend:sha-<40-char-commit-sha> <dev|prod>" >&2
   exit 2
 fi
+cd -- "$(dirname -- "$0")"
+export BACKEND_IMAGE="$1"
+profile="$2"
 
-readonly TARGET_IMAGE="$1"
-readonly EXPECTED_PROFILE="$2"
-readonly EXPECTED_BACKEND_CONFIG_SHA="$3"
-if [[ ! "${TARGET_IMAGE}" =~ ${IMMUTABLE_IMAGE_PATTERN} ]]; then
-  echo "The backend image must be an immutable ghcr.io/kakao-theme-maker/backend digest." >&2
-  exit 2
-fi
-if [[ "${EXPECTED_PROFILE}" != "dev" && "${EXPECTED_PROFILE}" != "prod" ]]; then
-  echo "The expected Spring profile must be dev or prod." >&2
-  exit 2
-fi
-if [[ ! "${EXPECTED_BACKEND_CONFIG_SHA}" =~ ${BACKEND_CONFIG_SHA_PATTERN} ]]; then
-  echo "The backend_config SHA must be a 40-character lowercase Git SHA." >&2
-  exit 2
-fi
+compose() { docker compose --env-file backend.env -f docker-compose.deploy.yml "$@"; }
 
-if [[ ! "${HEALTH_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]] \
-    || [[ ! "${HEALTH_POLL_INTERVAL_SECONDS}" =~ ^[1-9][0-9]*$ ]]; then
-  echo "Health timeout and polling interval must be positive integers." >&2
-  exit 2
-fi
+# 서버 비밀번호가 포함된 Compose 설정은 출력하지 않고 프로필과 DB 계정만 확인한다.
+compose config --format json backend flyway | jq -e --arg profile "$profile" '
+  if .services.backend.environment.SPRING_PROFILES_ACTIVE != $profile then error("Spring profile mismatch")
+  elif (.services.flyway.environment.FLYWAY_USER | ascii_downcase) == "root" then error("Flyway preflight requires a non-root account")
+  else true end' >/dev/null
 
-if [[ -n "${DEPLOY_SEQUENCE}" && ! "${DEPLOY_SEQUENCE}" =~ ^[1-9][0-9]*$ ]]; then
-  echo "DEPLOY_SEQUENCE must be a positive integer when it is set." >&2
-  exit 2
-fi
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+# 배포 이미지를 받고, 앱 대신 /bin/cat을 실행해 JAR만 꺼낸다.
+docker run --rm --pull=always --platform linux/arm64 \
+  --entrypoint /bin/cat "$BACKEND_IMAGE" /app/app.jar > "$work/app.jar"
+unzip -q "$work/app.jar" 'BOOT-INF/classes/db/migration/*' -d "$work"
+# Compose가 이 디렉터리를 /flyway/sql에 마운트하므로 Flyway 컨테이너에 읽기 권한을 준다.
+export RELEASE_SQL_DIR="$work/BOOT-INF/classes/db/migration"
+chmod -R a+rX "$RELEASE_SQL_DIR"
 
-if [[ -n "${DEPLOY_SEQUENCE}" && -f "${DEPLOY_SEQUENCE_FILE}" ]]; then
-  last_deploy_sequence="$(<"${DEPLOY_SEQUENCE_FILE}")"
-  if [[ ! "${last_deploy_sequence}" =~ ^[1-9][0-9]*$ ]]; then
-    echo "Invalid deployment sequence file: ${DEPLOY_SEQUENCE_FILE}" >&2
-    exit 1
-  fi
-  if ((DEPLOY_SEQUENCE <= last_deploy_sequence)); then
-    echo "Skipping stale deployment sequence ${DEPLOY_SEQUENCE}; last successful sequence is ${last_deploy_sequence}."
-    exit 0
-  fi
-fi
-
-read_env_value() {
-  local key="$1"
-  local count
-  local value
-
-  count="$(grep -Ec "^${key}=" "${COMPOSE_ENV_FILE}" || true)"
-  if [[ "${count}" != "1" ]]; then
-    echo "${COMPOSE_ENV_FILE} must contain exactly one ${key} entry." >&2
-    return 1
-  fi
-  value="$(sed -n "s/^${key}=//p" "${COMPOSE_ENV_FILE}")"
-  if [[ -z "${value}" ]]; then
-    echo "${key} must not be empty in ${COMPOSE_ENV_FILE}." >&2
-    return 1
-  fi
-  printf '%s' "${value}"
+# LIMIT 0으로 데이터를 읽어 오지 않고 두 테이블의 존재와 조회 권한을 확인한다.
+flyway() {
+  compose run --rm -T flyway \
+    '-initSql=SELECT 1 FROM flyway_schema_history, design_board LIMIT 0' "$@"
 }
 
-if [[ ! -r "${COMPOSE_FILE}" || ! -r "${COMPOSE_ENV_FILE}" ]]; then
-  echo "Deployment Compose and environment files must be readable." >&2
-  exit 1
-fi
-
-ACTUAL_PROFILE="$(read_env_value SPRING_PROFILES_ACTIVE)"
-readonly ACTUAL_PROFILE
-if [[ "${ACTUAL_PROFILE}" != "dev" && "${ACTUAL_PROFILE}" != "prod" ]]; then
-  echo "SPRING_PROFILES_ACTIVE must contain exactly dev or prod." >&2
-  exit 1
-fi
-if [[ "${ACTUAL_PROFILE}" != "${EXPECTED_PROFILE}" ]]; then
-  echo "Expected Spring profile ${EXPECTED_PROFILE}, but backend.env selects ${ACTUAL_PROFILE}." >&2
-  exit 1
-fi
-
-ACTUAL_COMPOSE_PROJECT_NAME="$(read_env_value COMPOSE_PROJECT_NAME)"
-ACTUAL_BACKEND_BIND_ADDRESS="$(read_env_value BACKEND_BIND_ADDRESS)"
-ACTUAL_BACKEND_PORT="$(read_env_value BACKEND_PORT)"
-readonly ACTUAL_COMPOSE_PROJECT_NAME ACTUAL_BACKEND_BIND_ADDRESS ACTUAL_BACKEND_PORT
-if [[ ! "${ACTUAL_COMPOSE_PROJECT_NAME}" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
-  echo "COMPOSE_PROJECT_NAME must use lowercase letters, digits, hyphens, or underscores." >&2
-  exit 1
-fi
-if [[ ! "${ACTUAL_BACKEND_PORT}" =~ ^[1-9][0-9]{0,4}$ ]] \
-    || ((10#${ACTUAL_BACKEND_PORT} > 65535)); then
-  echo "BACKEND_PORT must be an integer from 1 to 65535." >&2
-  exit 1
-fi
-
-if [[ "${BACKEND_CONFIG_DIR}" != /* || ! -d "${BACKEND_CONFIG_DIR}" ]]; then
-  echo "${SCRIPT_DIR}/backend_config must be an existing directory." >&2
-  exit 1
-fi
-
-if ! backend_config_root="$(git -C "${BACKEND_CONFIG_DIR}" rev-parse --show-toplevel 2>/dev/null)"; then
-  echo "${SCRIPT_DIR}/backend_config must be a Git checkout." >&2
-  exit 1
-fi
-backend_config_root="$(cd "${backend_config_root}" && pwd -P)"
-backend_config_dir_canonical="$(cd "${BACKEND_CONFIG_DIR}" && pwd -P)"
-if [[ "${backend_config_root}" != "${backend_config_dir_canonical}" ]]; then
-  echo "${SCRIPT_DIR}/backend_config must be the backend_config repository root." >&2
-  exit 1
-fi
-
-BACKEND_CONFIG_HEAD="$(git -C "${BACKEND_CONFIG_DIR}" rev-parse HEAD)"
-readonly BACKEND_CONFIG_HEAD
-if [[ "${BACKEND_CONFIG_HEAD}" != "${EXPECTED_BACKEND_CONFIG_SHA}" ]]; then
-  echo "backend_config HEAD does not match the expected SHA." >&2
-  exit 1
-fi
-if [[ -n "$(git -C "${BACKEND_CONFIG_DIR}" status --porcelain --untracked-files=all)" ]]; then
-  echo "backend_config checkout must be clean before deployment." >&2
-  exit 1
-fi
-
-readonly COMMON_CONFIG_FILE="${BACKEND_CONFIG_DIR}/dev/monolithic/application.yml"
-readonly PROFILE_CONFIG_FILE="${BACKEND_CONFIG_DIR}/dev/monolithic/application-${ACTUAL_PROFILE}.yml"
-if [[ ! -f "${COMMON_CONFIG_FILE}" || ! -r "${COMMON_CONFIG_FILE}" \
-    || ! -f "${PROFILE_CONFIG_FILE}" || ! -r "${PROFILE_CONFIG_FILE}" ]]; then
-  echo "backend_config common and ${ACTUAL_PROFILE} application files must be readable." >&2
-  exit 1
-fi
-
-COMPOSE_FILES=(-f "${COMPOSE_FILE}")
-if [[ "${ACTUAL_PROFILE}" == "prod" ]]; then
-  if [[ ! -r "${COMPOSE_PROD_FILE}" ]]; then
-    echo "Production Compose override must be readable." >&2
-    exit 1
-  fi
-  COMPOSE_FILES+=(-f "${COMPOSE_PROD_FILE}")
-fi
-readonly -a COMPOSE_FILES
-
-export COMPOSE_ENV_FILE BACKEND_CONFIG_DIR
-export COMPOSE_PROJECT_NAME="${ACTUAL_COMPOSE_PROJECT_NAME}"
-export BACKEND_BIND_ADDRESS="${ACTUAL_BACKEND_BIND_ADDRESS}"
-export BACKEND_PORT="${ACTUAL_BACKEND_PORT}"
-export SPRING_PROFILES_ACTIVE="${ACTUAL_PROFILE}"
-
-compose() {
-  docker compose --env-file "${COMPOSE_ENV_FILE}" "${COMPOSE_FILES[@]}" "$@"
-}
-
-wait_for_backend_health() {
-  local container_id
-  local health_status="missing"
-  local deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
-
-  while ((SECONDS < deadline)); do
-    container_id="$(compose ps --all -q backend)"
-    if [[ -n "${container_id}" ]]; then
-      health_status="$(docker inspect \
-        --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
-        "${container_id}" 2>/dev/null || true)"
-      case "${health_status}" in
-        healthy)
-          return 0
-          ;;
-        unhealthy | exited | dead)
-          echo "Backend health check failed with status: ${health_status}" >&2
-          return 1
-          ;;
-      esac
-    fi
-    sleep "${HEALTH_POLL_INTERVAL_SECONDS}"
-  done
-
-  echo "Backend did not become healthy within ${HEALTH_TIMEOUT_SECONDS} seconds (last status: ${health_status})." >&2
-  return 1
-}
-
-stop_backend_image_if_current() {
-  local expected_image="$1"
-  local container_id
-  local current_image
-  local running
-
-  container_id="$(compose ps --all -q backend)"
-  if [[ -z "${container_id}" ]]; then
-    return 0
-  fi
-
-  current_image="$(docker inspect --format '{{.Config.Image}}' "${container_id}" 2>/dev/null || true)"
-  if [[ "${current_image}" != "${expected_image}" ]]; then
-    return 0
-  fi
-
-  if ! docker stop "${container_id}" >/dev/null; then
-    echo "Failed to stop backend image: ${expected_image}" >&2
-    return 1
-  fi
-
-  if ! running="$(docker inspect --format '{{.State.Running}}' "${container_id}" 2>/dev/null)"; then
-    echo "Could not verify that the backend stopped: ${expected_image}" >&2
-    return 1
-  fi
-  if [[ "${running}" == "true" ]]; then
-    echo "Backend is still running after docker stop: ${expected_image}" >&2
-    return 1
-  fi
-
-  echo "Stopped failed backend image: ${expected_image}" >&2
-}
-
-export BACKEND_IMAGE="${TARGET_IMAGE}"
-previous_container_id="$(compose ps --all -q backend)"
-previous_image=""
-rollback_eligible=false
-rollback_ineligible_reason="no previous backend container exists"
-if [[ -n "${previous_container_id}" ]]; then
-  previous_image="$(docker inspect --format '{{.Config.Image}}' "${previous_container_id}")"
-  echo "Recorded previous backend image: ${previous_image}"
-  previous_has_healthcheck="$(docker inspect \
-    --format '{{if .Config.Healthcheck}}true{{else}}false{{end}}' \
-    "${previous_container_id}" 2>/dev/null || true)"
-  previous_health_status="$(docker inspect \
-    --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' \
-    "${previous_container_id}" 2>/dev/null || true)"
-
-  if [[ ! "${previous_image}" =~ ${IMMUTABLE_IMAGE_PATTERN} ]]; then
-    rollback_ineligible_reason="the previous image is not an immutable GHCR digest"
-  elif [[ "${previous_has_healthcheck}" != "true" ]]; then
-    rollback_ineligible_reason="the previous container has no healthcheck"
-  elif [[ "${previous_health_status}" != "healthy" ]]; then
-    rollback_ineligible_reason="the previous container was not healthy before deployment"
+# SQL은 배포 전에 DB에 적용해야 한다. 적용 대기 중인 SQL(Pending)이 있으면 백엔드 교체 전에 멈춘다.
+# 기존 DB를 Flyway에 등록하면서 V1을 수동 베이스라인으로 지정한 경우도 허용한다.
+flyway -outputType=json info | jq -er '
+  if (any(.migrations[]; .version == "1" and .type == "SQL" and (.state == "Success" or .state == "Ignored (Baseline)")) | not)
+    then error("Missing applied or manually baselined V1 in this release")
   else
-    rollback_eligible=true
-    rollback_ineligible_reason=""
-  fi
-else
-  echo "No previous backend container was found."
-fi
-
-compose pull backend
-
-if compose up -d --no-deps backend && wait_for_backend_health; then
-  if [[ -n "${DEPLOY_SEQUENCE}" ]]; then
-    deploy_sequence_tmp="${DEPLOY_SEQUENCE_FILE}.tmp.$$"
-    printf '%s\n' "${DEPLOY_SEQUENCE}" >"${deploy_sequence_tmp}"
-    mv "${deploy_sequence_tmp}" "${DEPLOY_SEQUENCE_FILE}"
-  fi
-  echo "Backend deployment completed: ${TARGET_IMAGE}"
-  exit 0
-fi
-
-echo "Backend deployment failed." >&2
-if [[ "${rollback_eligible}" != "true" ]]; then
-  if ! stop_backend_image_if_current "${TARGET_IMAGE}"; then
-    echo "Manual intervention is required to stop the failed target." >&2
-  fi
-  echo "Automatic rollback was not attempted because ${rollback_ineligible_reason}." >&2
-  echo "Recover manually with the preserved legacy Compose files and original DB storage or verified dump." >&2
-  exit 1
-fi
-
-echo "Starting automatic rollback." >&2
-export BACKEND_IMAGE="${previous_image}"
-if ! compose up -d --no-deps backend; then
-  echo "Rollback failed while recreating the previous backend image: ${previous_image}" >&2
-  rollback_stop_failed=false
-  if ! stop_backend_image_if_current "${TARGET_IMAGE}"; then
-    rollback_stop_failed=true
-  fi
-  if ! stop_backend_image_if_current "${previous_image}"; then
-    rollback_stop_failed=true
-  fi
-  if [[ "${rollback_stop_failed}" == "true" ]]; then
-    echo "Manual intervention is required to stop the failed backend." >&2
-  fi
-  echo "Recover manually with the preserved Compose files and verified DB storage or dump." >&2
-  exit 1
-fi
-
-if ! wait_for_backend_health; then
-  echo "Rollback image did not become healthy: ${previous_image}" >&2
-  if ! stop_backend_image_if_current "${previous_image}"; then
-    echo "Manual intervention is required to stop the failed rollback image." >&2
-  fi
-  echo "Recover manually with the preserved Compose files and verified DB storage or dump." >&2
-  exit 1
-fi
-
-echo "Rollback completed with previous backend image: ${previous_image}" >&2
-exit 1
+    [.migrations[] | select((
+      (.type == "SQL" and .state == "Success") or
+      (.version == "1" and ((.type == "BASELINE" and .state == "Baseline") or (.type == "SQL" and .state == "Ignored (Baseline)")))
+    ) | not) | "\(.version) \(.state)"] |
+    if length == 0 then "Database is up to date with this release"
+    else error("Unexpected migration state: " + join(", ")) end
+  end'
+# 이미 적용한 SQL의 내용이 달라졌는지 DB 이력의 체크섬과 JAR 속 파일을 대조한다.
+flyway validate
+# SQL 검증에 사용한 로컬 이미지로 기동하도록 같은 태그를 다시 받지 않는다.
+compose up -d --pull never backend
