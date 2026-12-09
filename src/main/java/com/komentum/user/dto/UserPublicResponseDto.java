@@ -37,14 +37,17 @@ public class UserPublicResponseDto {
   private int followers;
   @Schema(description = "사용자의 팔로잉 수", example = "0")
   private int following;
+  @Schema(description = "조회자가 이 사용자를 팔로우하는지 여부. 게스트는 항상 false", example = "false")
+  private boolean followedByMe;
   @Schema(description = "사용자가 업로드한 게시물 수", example = "0")
   private int uploads;
 
   /**
-   * 사용자 엔티티와 집계값으로 공개 프로필 응답을 생성한다. 이메일, 성별, 생년월일, 권한 등 본인 전용 정보는 포함하지 않는다.
+   * 사용자의 공개 프로필 정보와 집계값, 조회자의 팔로우 여부로 응답을 생성한다.
+   * 이메일, 성별, 생년월일, 권한 등 본인 전용 정보는 포함하지 않는다.
    */
   public static UserPublicResponseDto from(User user, int followers, int following, int uploads,
-      String profileImageUrl) {
+      String profileImageUrl, boolean followedByMe) {
     return UserPublicResponseDto.builder()
         .name(user.getName())
         .introduce(user.getIntroduce())
@@ -54,6 +57,7 @@ public class UserPublicResponseDto {
         .uploads(uploads)
         .followers(followers)
         .following(following)
+        .followedByMe(followedByMe)
         .createdAt(user.getCreatedAt())
         .build();
   }

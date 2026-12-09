@@ -1,6 +1,8 @@
 package com.komentum.user.service;
 
+import com.komentum.global.dto.CustomUserDetails;
 import com.komentum.global.exception.ResourceNotFoundException;
+import com.komentum.global.security.UserRole;
 import com.komentum.global.utils.FileManager;
 import com.komentum.post.facade.BoardManagementHelper;
 import com.komentum.post.service.PostService;
@@ -53,17 +55,20 @@ public class UserService implements UserEntityFinder {
   }
 
   /**
-   * 다른 사용자에게 공개되는 프로필 정보를 조회한다.
+   * 사용자의 공개 프로필과 조회자의 팔로우 여부를 조회한다. 게스트의 팔로우 여부는 항상 false다.
    *
    * @throws RuntimeException 해당 공개 ID의 사용자가 없는 경우
    */
-  public UserPublicResponseDto getPublicUserByPublicId(String publicUserId) {
+  public UserPublicResponseDto getPublicUserByPublicId(String publicUserId,
+      CustomUserDetails viewer) {
     User user = findUserEntityByPublicId(publicUserId);
     int followers = followRepository.countByFollowee_PublicUserId(publicUserId);
     int following = followRepository.countByFollower_PublicUserId(publicUserId);
     int uploads = postService.countPost(publicUserId);
+    boolean followedByMe = viewer.getUserRole() != UserRole.GUEST
+        && followRepository.existsByFollower_PublicUserIdAndFollowee(viewer.getPublicUserId(), user);
     return UserPublicResponseDto.from(user, followers, following, uploads,
-        user.getProfileImgUrl());
+        user.getProfileImgUrl(), followedByMe);
   }
 
   public User findUserEntity(String PublicUserId) {

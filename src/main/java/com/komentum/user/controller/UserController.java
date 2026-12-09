@@ -38,13 +38,16 @@ public class UserController {
     this.userAuthService = userAuthService;
   }
 
-  // 유저 정보 조회
+  /**
+   * 대상 사용자의 공개 프로필과 조회자의 팔로우 여부를 반환한다.
+   */
   @GetMapping("")
-  @Operation(summary = "사용자의 공개 ID(UUID)를 기반으로 사용자 정보를 조회한다")
+  @Operation(summary = "공개 ID로 사용자 프로필과 조회자의 팔로우 여부를 조회한다")
   public ResponseEntity<CustomResponse<UserPublicResponseDto>> getUserByPublicId(
-      @RequestParam String userPublicID) {
+      @RequestParam String userPublicID,
+      @AuthenticationPrincipal CustomUserDetails viewer) {
     try {
-      UserPublicResponseDto user = userService.getPublicUserByPublicId(userPublicID);
+      UserPublicResponseDto user = userService.getPublicUserByPublicId(userPublicID, viewer);
       // 유저 조회 성공
       return ResponseEntity.ok(CustomResponse.ok(user));
     } catch (RuntimeException e) {
