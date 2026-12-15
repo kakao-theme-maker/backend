@@ -36,6 +36,32 @@ public class IosThemeTemplateExtractor {
     this.templateResource = templateResource;
   }
 
+  /**
+   * 기본 테마에 등록할 이미지 한 개를 iOS 템플릿의 Images 디렉터리에서 읽는다.
+   *
+   * @param imagePath iOS 이미지 매핑에 지정된 상대 경로
+   * @throws IOException 템플릿을 읽을 수 없거나 지정한 이미지가 없거나 비어 있는 경우
+   */
+  public byte[] readTemplateImage(String imagePath) throws IOException {
+    if (imagePath == null || imagePath.isBlank()) {
+      throw new IOException("iOS template image path is required");
+    }
+    String entryName = "Images/" + imagePath;
+    try (ZipInputStream zip = new ZipInputStream(templateResource.getInputStream())) {
+      ZipEntry entry;
+      while ((entry = zip.getNextEntry()) != null) {
+        if (entryName.equals(entry.getName()) && !entry.isDirectory()) {
+          byte[] bytes = zip.readAllBytes();
+          if (bytes.length == 0) {
+            throw new IOException("empty iOS template image: " + entryName);
+          }
+          return bytes;
+        }
+      }
+    }
+    throw new IOException("missing iOS template image: " + entryName);
+  }
+
   public void extractTemplate(Path workDir) throws IOException {
     Files.createDirectories(workDir);
     try (InputStream inputStream = templateResource.getInputStream();
