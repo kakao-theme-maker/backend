@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.komentum.config.WebConfig;
 import com.komentum.designcomponent.domain.DesignComponent;
 import com.komentum.designcomponent.enums.TypeCode;
 import com.komentum.designcomponent.repository.DesignComponentRepository;
@@ -25,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -34,16 +36,19 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
 
 @SpringBootTest
 @EnableTestProfile
 @AutoConfigureMockMvc
 class DesignBoardDownloadControllerTest {
 
-  // zip 내부 경로 규약 : {typeCodeGroup}/{typeCode}_{fileName}
+  // zip 내부 경로 규약 : {typeCodeGroup}/{typeCode}_{이미지명}_{UUID}.{확장자}
   private static final String ICON_PREFIX = "COMMON_THEME_ICON/commonIcoTheme_";
   private static final String MAINVIEW_PREFIX =
       "MAINVIEW_BACKGROUND/mainviewStylePrimaryBackgroundImage_";
@@ -63,6 +68,12 @@ class DesignBoardDownloadControllerTest {
 
   @Autowired
   private DesignComponentRepository designComponentRepository;
+
+  @Autowired
+  private RequestMappingHandlerAdapter requestMappingHandlerAdapter;
+
+  @Autowired
+  private ThreadPoolTaskExecutor designDownloadExecutor;
 
   @Autowired
   private UserScenarioSupport userScenarioSupport;
@@ -111,11 +122,30 @@ class DesignBoardDownloadControllerTest {
   }
 
   private MockHttpServletRequestBuilder downloadRequest(Long postId, String typeCodeGroup) {
-    MockHttpServletRequestBuilder request = get("/api/design-boards/{postId}/download", postId);
-    if (typeCodeGroup != null) {
-      request.param("typeCodeGroup", typeCodeGroup);
+    // 실제 요청처럼 쿼리 스트링으로 전달한다. (RegexRequestMatcher는 쿼리 스트링까지 포함해 매칭)
+    if (typeCodeGroup == null) {
+      return get("/api/design-boards/{postId}/download", postId);
     }
-    return request;
+    return get("/api/design-boards/{postId}/download?typeCodeGroup={typeCodeGroup}", postId,
+        typeCodeGroup);
+  }
+
+  /**
+   * UUID는 요청마다 달라지므로, {접두사}{이미지명}_{UUID}{확장자} 형식에 맞는 엔트리의 내용을 찾는다.
+   * 해당 엔트리가 없으면 null을 반환한다.
+   */
+  private static String contentOf(Map<String, String> entries, String prefix,
+      DesignComponent component) {
+    String fileName = component.getFileName();
+    int extensionIndex = fileName.lastIndexOf('.');
+    Pattern pattern = Pattern.compile(Pattern.quote(prefix + fileName.substring(0, extensionIndex))
+        + "_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+        + Pattern.quote(fileName.substring(extensionIndex)));
+    return entries.entrySet().stream()
+        .filter(entry -> pattern.matcher(entry.getKey()).matches())
+        .map(Map.Entry::getValue)
+        .findFirst()
+        .orElse(null);
   }
 
   private Map<String, String> downloadAndReadZip(String typeCodeGroup) throws Exception {
@@ -131,13 +161,13 @@ class DesignBoardDownloadControllerTest {
   void download_withoutGroup_returnsAllImages() throws Exception {
     Map<String, String> entries = downloadAndReadZip(null);
 
-    assertThat(entries)
-        .containsEntry(ICON_PREFIX + iconComponent.getFileName(), iconComponent.getFileName())
-        .containsEntry(MAINVIEW_PREFIX + mainviewComponent.getFileName(),
-            mainviewComponent.getFileName())
-        .containsEntry(TABBAR_PREFIX + tabbarComponent.getFileName(),
-            tabbarComponent.getFileName())
-        .hasSize(3);
+    assertThat(entries).hasSize(3);
+    assertThat(contentOf(entries, ICON_PREFIX, iconComponent))
+        .isEqualTo(iconComponent.getFileName());
+    assertThat(contentOf(entries, MAINVIEW_PREFIX, mainviewComponent))
+        .isEqualTo(mainviewComponent.getFileName());
+    assertThat(contentOf(entries, TABBAR_PREFIX, tabbarComponent))
+        .isEqualTo(tabbarComponent.getFileName());
   }
 
   @Test
@@ -159,7 +189,9 @@ class DesignBoardDownloadControllerTest {
   void download_withGroup_returnsOnlyThatGroup() throws Exception {
     Map<String, String> entries = downloadAndReadZip("TABBAR_BACKGROUND");
 
-    assertThat(entries).containsOnlyKeys(TABBAR_PREFIX + tabbarComponent.getFileName());
+    assertThat(entries).hasSize(1);
+    assertThat(contentOf(entries, TABBAR_PREFIX, tabbarComponent))
+        .isEqualTo(tabbarComponent.getFileName());
   }
 
   @Test
@@ -170,8 +202,8 @@ class DesignBoardDownloadControllerTest {
 
     Map<String, String> entries = downloadAndReadZip(null);
 
-    assertThat(entries).hasSize(2)
-        .doesNotContainKey(ICON_PREFIX + iconComponent.getFileName());
+    assertThat(entries).hasSize(2);
+    assertThat(contentOf(entries, ICON_PREFIX, iconComponent)).isNull();
   }
 
   @Test
@@ -183,7 +215,27 @@ class DesignBoardDownloadControllerTest {
 
     Map<String, String> entries = downloadAndReadZip(null);
 
-    assertThat(entries).containsOnlyKeys(TABBAR_PREFIX + tabbarComponent.getFileName());
+    assertThat(entries).hasSize(1);
+    assertThat(contentOf(entries, TABBAR_PREFIX, tabbarComponent))
+        .isEqualTo(tabbarComponent.getFileName());
+  }
+
+  @Test
+  @DisplayName("저장소에서 읽을 수 있는 이미지가 하나도 없으면 빈 zip 대신 404를 반환한다")
+  void download_withNoReadableImage_returns404() throws Exception {
+    Mockito.when(fileManager.download(anyString())).thenReturn(null);
+
+    mockMvc.perform(downloadRequest(post.getPostId(), null))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  @DisplayName("비동기 스트리밍은 전용 스레드 풀과 명시한 타임아웃을 사용한다")
+  void asyncSupport_usesDedicatedExecutorAndTimeout() {
+    assertThat(ReflectionTestUtils.getField(requestMappingHandlerAdapter, "taskExecutor"))
+        .isSameAs(designDownloadExecutor);
+    assertThat(ReflectionTestUtils.getField(requestMappingHandlerAdapter, "asyncRequestTimeout"))
+        .isEqualTo(WebConfig.ASYNC_REQUEST_TIMEOUT_MILLIS);
   }
 
   @Test
