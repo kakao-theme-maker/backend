@@ -113,13 +113,15 @@ public class DesignBoardController {
       description = """
           활성 에셋 이미지만 포함하며 대표 이미지는 포함하지 않습니다.
           typeCodeGroup을 지정하면 해당 대분류의 이미지만, 생략하면 전체 이미지를 내려줍니다.
-          zip 내부 경로는 {typeCodeGroup}/{typeCode}_{파일명}입니다. (typeCode는 camelCase 문자열)
+          zip 내부 경로는 {typeCodeGroup}/{typeCode}_{이미지명}_{UUID}.{확장자}입니다. (typeCode는 camelCase 문자열, UUID는 요청마다 새로 생성)
           저장소에서 읽을 수 없는 파일은 서버 로그를 남기고 zip에서 제외합니다.
+          읽을 수 있는 이미지가 하나도 없으면 빈 zip 대신 404를 반환합니다.
           """)
   @ApiResponses({
       @ApiResponse(responseCode = "200", description = "zip 다운로드 성공"),
       @ApiResponse(responseCode = "400", description = "지원하지 않는 typeCodeGroup을 요청한 경우"),
-      @ApiResponse(responseCode = "404", description = "게시글이 없거나 다운로드할 활성 에셋이 없는 경우")
+      @ApiResponse(responseCode = "404",
+          description = "게시글이 없거나, 다운로드할 활성 에셋이 없거나, 저장소에서 읽을 수 있는 이미지가 하나도 없는 경우")
   })
   public ResponseEntity<StreamingResponseBody> downloadDesignBoardAssets(
       @PathVariable Long postId,

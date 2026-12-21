@@ -21,10 +21,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
@@ -122,9 +122,9 @@ public class DesignBoardService {
   }
 
   /**
-   * 게시글의 활성 에셋 이미지를 zip 내부 경로({대분류}/{typeCode}_{파일명})와 함께 조회한다.
+   * 게시글의 활성 에셋 이미지를 zip 내부 경로({대분류}/{typeCode}_{이미지명}_{UUID}.{확장자})와 함께 조회한다.
    * 비활성 에셋과 파일명이 없는 에셋은 제외하며, 그룹이 null이면 전체 대분류를 대상으로 한다.
-   * 같은 경로의 항목은 한 번만 포함해 zip 엔트리 중복을 막는다.
+   * 같은 타입에 같은 이미지가 여러 개여도 UUID로 경로가 겹치지 않는다.
    *
    * @param postId 게시글 ID
    * @param typeCodeGroup 다운로드 대상 대분류 (null이면 전체)
@@ -137,7 +137,7 @@ public class DesignBoardService {
     if (postId == null) {
       throw new IllegalArgumentException("postId is required");
     }
-    Map<String, DesignBoardDownloadDto.Entry> entries = new LinkedHashMap<>();
+    List<DesignBoardDownloadDto.Entry> entries = new ArrayList<>();
     for (DesignBoard board : designBoardRepository.findWithDesignComponentByPost_PostIdIn(
         List.of(postId))) {
       DesignComponent component = board.getDesignComponent();
@@ -148,20 +148,28 @@ public class DesignBoardService {
           || (typeCodeGroup != null && typeCode.getTypeCodeGroup() != typeCodeGroup)) {
         continue;
       }
-      // Window 경로 구분자(\)를 Unix(/)로 바꾸고, 파일명만 추출
-      String normalizedFileName = component.getFileName().replace('\\', '/');
-      normalizedFileName = normalizedFileName.substring(normalizedFileName.lastIndexOf('/') + 1);
-      // entryPath : {typeCodeGroupName}/{typeCode}_{fileName}
-      String entryPath = typeCode.getTypeCodeGroup().name() + "/" +
-          typeCode.getTypeCode() + "_" + normalizedFileName;
-      entries.putIfAbsent(entryPath, new DesignBoardDownloadDto.Entry(
-          component.getDesignComponentId(), component.getFileName(), entryPath));
+      entries.add(new DesignBoardDownloadDto.Entry(component.getDesignComponentId(),
+          component.getFileName(), toEntryPath(typeCode, component)));
     }
     if (entries.isEmpty()) {
       throw new ResourceNotFoundException(
           "No downloadable design assets found with post id: " + postId);
     }
-    return List.copyOf(entries.values());
+    return List.copyOf(entries);
+  }
+
+  /**
+   * zip 내부 경로 {typeCodeGroupName}/{typeCode}_{이미지명}_{UUID}.{확장자}를 만든다.
+   * 윈도우 경로 구분자(\)를 /로 바꿔 파일명만 사용하고, 확장자는 UUID 뒤에 유지한다.
+   */
+  private String toEntryPath(TypeCode typeCode, DesignComponent component) {
+    String normalized = component.getFileName().replace('\\', '/');
+    String fileName = normalized.substring(normalized.lastIndexOf('/') + 1);
+    int extensionIndex = fileName.lastIndexOf('.');
+    String baseName = extensionIndex > 0 ? fileName.substring(0, extensionIndex) : fileName;
+    String extension = extensionIndex > 0 ? fileName.substring(extensionIndex) : "";
+    return typeCode.getTypeCodeGroup().name() + "/" + typeCode.getTypeCode() + "_" + baseName
+        + "_" + UUID.randomUUID() + extension;
   }
 
   @Transactional(readOnly = true)

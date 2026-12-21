@@ -197,15 +197,17 @@ public class DesignBoardManagementFacade {
    * 게시글의 활성 에셋 이미지를 zip으로 묶어 스트리밍하는 다운로드 결과를 만든다.
    * 대상 조회는 요청 스레드에서 끝내고, 스트리밍 단계에서는 파일명 DTO와 저장소만 사용한다.
    * 저장소에서 열 수 없는 파일은 경고 로그를 남기고 건너뛴다.
+   * 스트리밍이 시작되면 상태 코드를 바꿀 수 없으므로, 읽을 수 있는 이미지가 하나도 없으면 시작 전에 거절한다.
    *
    * @param postId 게시글 ID
    * @param typeCodeGroup 다운로드 대상 대분류 (null이면 전체)
-   * @throws ResourceNotFoundException 다운로드할 활성 에셋이 없는 경우
+   * @throws ResourceNotFoundException 다운로드할 활성 에셋이 없거나, 저장소에서 읽을 수 있는 이미지가 하나도 없는 경우
    */
   public DesignBoardDownloadDto.Result downloadDesignBoardAssets(Long postId,
       TypeCodeGroup typeCodeGroup) {
     List<DesignBoardDownloadDto.Entry> entries =
         designBoardService.findDownloadEntries(postId, typeCodeGroup);
+    checkReadableAssetExists(postId, entries);
     // 파일명 : design-board-{id}-{대분류명}.zip
     String typeCodeGroupName = typeCodeGroup == null ? "" : "-" + typeCodeGroup.name();
     String downloadFileName = "design-board-" + postId + typeCodeGroupName + ".zip";
@@ -215,8 +217,31 @@ public class DesignBoardManagementFacade {
   }
 
   /**
-   * 파일을 하나씩 열어 zip에 기록한다. 열기에 실패하면 해당 엔트리만 건너뛰고,
-   * 기록 중 발생한 I/O 오류(클라이언트 중단 포함)는 그대로 전파한다.
+   * 엔트리를 순서대로 열어 보고, 처음 열린 파일을 닫은 뒤 확인을 마친다.
+   * 빈 zip이 정상 응답으로 내려가지 않도록 스트리밍 전에 호출한다.
+   *
+   * @throws ResourceNotFoundException 열 수 있는 이미지가 하나도 없는 경우
+   */
+  private void checkReadableAssetExists(Long postId, List<DesignBoardDownloadDto.Entry> entries) {
+    for (DesignBoardDownloadDto.Entry entry : entries) {
+      InputStream inputStream = openOrNull(postId, entry);
+      if (inputStream == null) {
+        continue;
+      }
+      try {
+        inputStream.close();
+      } catch (IOException e) {
+        log.debug("디자인 게시글 다운로드 사전 확인 스트림 닫기 실패: postId={}", postId, e);
+      }
+      return;
+    }
+    throw new ResourceNotFoundException(
+        "No readable design asset images found with post id: " + postId);
+  }
+
+  /**
+   * 파일을 하나씩 열어 zip에 기록한다. 열기에 실패하면 해당 엔트리만 건너뛴다.
+   * 기록 중 발생한 I/O 오류(클라이언트 중단 포함)는 중단된 이미지를 로그로 남기고 그대로 전파한다.
    */
   private void writeZip(Long postId, List<DesignBoardDownloadDto.Entry> entries,
       OutputStream outputStream) throws IOException {
@@ -230,6 +255,11 @@ public class DesignBoardManagementFacade {
           zipOutputStream.putNextEntry(new ZipEntry(entry.entryPath()));
           inputStream.transferTo(zipOutputStream);
           zipOutputStream.closeEntry();
+        } catch (IOException e) {
+          // 저장소 오류와 클라이언트 중단을 구분하지 않고, 중단된 이미지만 남기고 전파한다.
+          log.warn("디자인 게시글 다운로드 중단: postId={}, designComponentId={}, fileName={}, cause={}",
+              postId, entry.designComponentId(), entry.fileName(), e.toString());
+          throw e;
         }
       }
     }
