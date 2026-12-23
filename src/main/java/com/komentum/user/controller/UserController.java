@@ -47,7 +47,8 @@ public class UserController {
       @RequestParam String userPublicID,
       @AuthenticationPrincipal CustomUserDetails viewer) {
     try {
-      UserPublicResponseDto user = userService.getPublicUserByPublicId(userPublicID, viewer);
+      UserPublicResponseDto user = userService.getPublicUserByPublicId(
+          userPublicID, viewer.getPublicUserId(), viewer.getUserRole());
       // 유저 조회 성공
       return ResponseEntity.ok(CustomResponse.ok(user));
     } catch (RuntimeException e) {
