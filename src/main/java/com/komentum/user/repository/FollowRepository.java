@@ -2,7 +2,14 @@ package com.komentum.user.repository;
 
 import com.komentum.user.domain.Follow;
 import com.komentum.user.domain.User;
+import java.util.Collection;
+import java.util.Set;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -15,4 +22,22 @@ public interface FollowRepository extends JpaRepository<Follow, Long> {
   int countByFollowee_PublicUserId(String publicUserId);
 
   int countByFollower_PublicUserId(String publicUserId);
+
+  @EntityGraph(attributePaths = "follower")
+  Page<Follow> findByFollowee(User followee, Pageable pageable);
+
+  @EntityGraph(attributePaths = "followee")
+  Page<Follow> findByFollower(User follower, Pageable pageable);
+
+  /**
+   * 후보 사용자 중 조회자가 팔로우하고 있는 사용자의 ID만 조회한다.
+   *
+   * @param followerPublicUserId 조회자의 공개 ID
+   * @param followees 팔로우 여부를 확인할 사용자 목록
+   */
+  @Query("select f.followee.userId from Follow f "
+      + "where f.follower.publicUserId = :followerPublicUserId and f.followee in :followees")
+  Set<Long> findFollowedUserIds(
+      @Param("followerPublicUserId") String followerPublicUserId,
+      @Param("followees") Collection<User> followees);
 }
