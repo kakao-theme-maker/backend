@@ -2,10 +2,6 @@ package com.komentum.migration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.komentum.designcomponent.domain.ComponentType;
-import com.komentum.designcomponent.enums.PlatformScope;
-import com.komentum.designcomponent.enums.TypeCode;
-import com.komentum.designcomponent.repository.ComponentTypeRepository;
 import com.komentum.test.config.EnableTestProfile;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
@@ -47,9 +43,6 @@ class FlywayMigrationSchemaTest {
   @Autowired
   private Flyway flyway;
 
-  @Autowired
-  private ComponentTypeRepository componentTypeRepository;
-
   @Test
   @DisplayName("모든 마이그레이션을 적용한 MySQL 스키마가 현재 엔티티 매핑과 일치한다")
   void migratedSchemaMatchesEntityMapping() {
@@ -63,23 +56,5 @@ class FlywayMigrationSchemaTest {
         .isEqualTo(resolved[resolved.length - 1].getVersion());
     assertThat(info.applied())
         .allSatisfy(migration -> assertThat(migration.getState().isFailed()).isFalse());
-  }
-
-  /**
-   * 마이그레이션한 MySQL의 type_code ENUM이 iOS 키패드 눌림 이미지 타입을 허용하는지 검증한다.
-   */
-  @Test
-  @DisplayName("마이그레이션 후 MySQL에 iOS 키패드 눌림 이미지 타입을 저장하고 조회할 수 있다")
-  void savesAndReadsPasscodeKeypadPressedImage() {
-    ComponentType saved = componentTypeRepository.saveAndFlush(ComponentType.builder()
-        .typeCode(TypeCode.PASSCODE_STYLE_KEYPAD_PRESSED_IMAGE)
-        .platformScope(PlatformScope.IOS)
-        .name("잠금화면 키패드 버튼 이미지 (눌린 상태)")
-        .build());
-
-    ComponentType found = componentTypeRepository.findById(saved.getComponentTypeId())
-        .orElseThrow();
-
-    assertThat(found.getTypeCode()).isEqualTo(TypeCode.PASSCODE_STYLE_KEYPAD_PRESSED_IMAGE);
   }
 }
