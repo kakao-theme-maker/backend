@@ -1,7 +1,12 @@
 package com.komentum.post.facade;
 
-import com.komentum.global.utils.FileManager;
+import com.komentum.designcomponent.domain.DesignComponent;
+import com.komentum.designcomponent.enums.TypeCode;
+import com.komentum.designcomponent.enums.TypeCodeGroup;
+import com.komentum.designcomponent.service.ComponentTypeService;
+import com.komentum.designcomponent.service.DesignComponentService;
 import com.komentum.global.exception.ResourceNotFoundException;
+import com.komentum.global.utils.FileManager;
 import com.komentum.post.domain.DesignBoard;
 import com.komentum.post.domain.Post;
 import com.komentum.post.domain.Tag;
@@ -20,20 +25,15 @@ import com.komentum.post.service.PostService;
 import com.komentum.post.service.TagService;
 import com.komentum.post.service.enums.PostSortType;
 import com.komentum.post.service.transaction.DesignBoardTransactionService;
-import com.komentum.designcomponent.domain.DesignComponent;
-import com.komentum.designcomponent.enums.TypeCode;
-import com.komentum.designcomponent.enums.TypeCodeGroup;
-import com.komentum.designcomponent.service.DesignComponentService;
-import com.komentum.designcomponent.service.ComponentTypeService;
 import com.komentum.user.domain.User;
 import com.komentum.user.service.UserEntityFinder;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Comparator;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
@@ -359,9 +359,9 @@ public class DesignBoardManagementFacade {
     // 비활성 연결을 모두 제거하면 기존 합성 이미지가 다시 노출되므로 활성 에셋의 별도 복사본으로 교체한다.
     if (newImageName == null && requestedComponents != null
         && existingBoards.stream()
-            .anyMatch(board -> !Boolean.TRUE.equals(board.getDesignComponent().getIsActive()))
+        .anyMatch(board -> !Boolean.TRUE.equals(board.getDesignComponent().getIsActive()))
         && requestedComponents.stream()
-            .allMatch(component -> Boolean.TRUE.equals(component.getIsActive()))) {
+        .allMatch(component -> Boolean.TRUE.equals(component.getIsActive()))) {
       // 요청 목록의 순서와 관계없이 같은 에셋을 고르도록 최소 ID를 사용한다.
       DesignComponent previewComponent = requestedComponents.stream()
           .min(Comparator.comparing(DesignComponent::getDesignComponentId)).orElseThrow();
