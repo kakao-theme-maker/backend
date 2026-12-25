@@ -60,6 +60,10 @@ public enum TypeCode {
   PASSCODE_STYLE_BULLET_SELECTED_FOURTH_IMAGE("passcodeStyleBulletSelectedFourthImage",
       TypeCodeGroup.PASSCODE_BULLET),
 
+  // passcode keypad
+  PASSCODE_STYLE_KEYPAD_PRESSED_IMAGE("passcodeStyleKeypadPressedImage",
+      TypeCodeGroup.PASSCODE_KEYPAD),
+
   // chat room background
   CHAT_ROOM_BACKGROUND_IMAGE("chatRoomBackgroundImage",
       TypeCodeGroup.CHATROOM_BACKGROUND),

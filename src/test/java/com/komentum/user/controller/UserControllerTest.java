@@ -4,9 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.komentum.global.dto.CustomResponse;
+import com.komentum.global.properties.AuthProperty;
 import com.komentum.global.security.UserRole;
 import com.komentum.global.utils.FileManager;
 import com.komentum.post.domain.Post;
@@ -28,6 +33,7 @@ import com.komentum.user.dto.UserPublicResponseDto;
 import com.komentum.user.dto.UserResponseDto;
 import com.komentum.user.repository.FollowRepository;
 import com.komentum.user.repository.UserRepository;
+import jakarta.servlet.http.Cookie;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
@@ -191,8 +197,68 @@ public class UserControllerTest {
     );
 
     // then
-    assertThat(result).containsEntry("publicUserId", user.getPublicUserId());
-    assertThat(result).doesNotContainKeys("userEmail", "gender", "birth", "role");
+    assertThat(result)
+        .containsEntry("publicUserId", user.getPublicUserId())
+        .containsEntry("followedByMe", false)
+        .doesNotContainKeys("userEmail", "gender", "birth", "role");
+  }
+
+  /**
+   * 단방향 팔로우 관계에서 양쪽 회원이 상대방의 프로필을 조회한 결과를 검증한다.
+   */
+  @Test
+  @DisplayName("상대를 팔로우한 회원만 followedByMe가 true이고 상대방이 조회하면 false다")
+  void retrieveUser_returnsFollowStatusFromViewerToTarget() throws Exception {
+    User follower = userDataGenerator.generateTestUser(UUID.randomUUID() + "@test.com");
+    followRepository.saveAndFlush(new Follow(follower, user));
+
+    mockMvc.perform(mockMvcUtils.addAuthentication(
+            get("/api/users").param("userPublicID", user.getPublicUserId()),
+            TestClientDto.fromEntity(follower)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.followedByMe").isBoolean())
+        .andExpect(jsonPath("$.data.followedByMe").value(true))
+        .andExpect(jsonPath("$.data.following").value(0));
+
+    mockMvc.perform(mockMvcUtils.addAuthentication(
+            get("/api/users").param("userPublicID", follower.getPublicUserId()),
+            TestClientDto.fromEntity(user)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.followedByMe").isBoolean())
+        .andExpect(jsonPath("$.data.followedByMe").value(false))
+        .andExpect(jsonPath("$.data.following").value(1));
+  }
+
+  /**
+   * 게스트 토큰 발급 시 받은 쿠키로 공개 프로필을 조회할 수 있는지 검증한다.
+   */
+  @Test
+  @DisplayName("게스트 토큰으로 조회하면 공개 프로필과 followedByMe false를 반환한다")
+  void retrieveUser_withGuestToken_returnsPublicProfileAndFalse() throws Exception {
+    User followee = userDataGenerator.generateTestUser(UUID.randomUUID() + "@test.com");
+    followRepository.saveAndFlush(new Follow(user, followee));
+    Cookie guestCookie = mockMvc.perform(post("/api/guest-tokens"))
+        .andExpect(status().isOk())
+        .andReturn().getResponse().getCookie(AuthProperty.ACCESS_TOKEN_COOKIE_NAME);
+    assertThat(guestCookie).isNotNull();
+
+    mockMvc.perform(get("/api/users").param("userPublicID", user.getPublicUserId())
+            .cookie(guestCookie))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.publicUserId").value(user.getPublicUserId()))
+        .andExpect(jsonPath("$.data.following").value(1))
+        .andExpect(jsonPath("$.data.followedByMe").isBoolean())
+        .andExpect(jsonPath("$.data.followedByMe").value(false));
+  }
+
+  /**
+   * 인증 토큰이 없는 요청의 공개 프로필 조회를 차단하는지 검증한다.
+   */
+  @Test
+  @DisplayName("토큰 없이 공개 프로필을 조회하면 401을 반환한다")
+  void retrieveUser_withoutToken_returnsUnauthorized() throws Exception {
+    mockMvc.perform(get("/api/users").param("userPublicID", user.getPublicUserId()))
+        .andExpect(status().isUnauthorized());
   }
 
   @Test
