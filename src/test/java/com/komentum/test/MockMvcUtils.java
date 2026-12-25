@@ -1,5 +1,7 @@
 package com.komentum.test;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -18,6 +20,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.stereotype.Component;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
@@ -144,6 +148,18 @@ public class MockMvcUtils {
         .andExpect(status().is(requestDto.getStatusCode()));
     // 결과를 ResponseType으로 변환하여 반환
     return parseResponse(resultActions, requestDto.getResponseType());
+  }
+
+  /**
+   * StreamingResponseBody처럼 비동기로 응답하는 요청을 수행하고, 비동기 디스패치까지 끝난 결과를 반환한다.
+   * 상태 코드와 헤더 검증은 호출 측에서 반환된 결과로 수행한다.
+   */
+  public MvcResult performAsyncRequest(MockMvc mockMvc,
+      MockHttpServletRequestBuilder requestBuilder) throws Exception {
+    MvcResult asyncStarted = mockMvc.perform(requestBuilder)
+        .andExpect(request().asyncStarted())
+        .andReturn();
+    return mockMvc.perform(asyncDispatch(asyncStarted)).andReturn();
   }
 
   /**
