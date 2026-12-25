@@ -1338,6 +1338,15 @@ public class DesignBoardControllerTest {
   }
 
   @Test
+  @DisplayName("비로그인 사용자가 쿼리 스트링을 붙여 단건 상세를 조회해도 401이 아닌 200을 반환한다")
+  void findDesignBoardDetail_withQueryString_isPermittedForAnonymous() throws Exception {
+    Long postId = postResult.posts().get(0).getPostId();
+
+    mockMvc.perform(get("/api/design-boards/{postId}?foo={foo}", postId, "bar"))
+        .andExpect(status().isOk());
+  }
+
+  @Test
   @DisplayName("when send request, delete board info")
   public void whenSendRequest_deleteDesignBoard() throws Exception {
     // given

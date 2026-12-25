@@ -15,12 +15,19 @@ import com.komentum.seed.seeder.PostSeeder;
 import com.komentum.seed.seeder.PreferSeeder;
 import com.komentum.seed.seeder.ThemeBoardSeeder;
 import com.komentum.seed.seeder.ThemeBoardSeeder.ThemeBoardSeedResult;
+import com.komentum.designcomponent.domain.ComponentType;
 import com.komentum.designcomponent.domain.DesignComponent;
+import com.komentum.designcomponent.enums.TypeCode;
+import com.komentum.designcomponent.repository.ComponentTypeRepository;
+import com.komentum.post.repository.DesignBoardRepository;
+import com.komentum.test.fixture.post.DesignBoardFixture;
 import com.komentum.theme.core.domain.ThemeComponent;
 import com.komentum.user.domain.User;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,6 +46,8 @@ public class PostScenarioSupport {
   private final BookmarkSeeder bookmarkSeeder;
   private final ThemeBoardSeeder themeBoardSeeder;
   private final DesignBoardSeeder designBoardSeeder;
+  private final ComponentTypeRepository componentTypeRepository;
+  private final DesignBoardRepository designBoardRepository;
 
   public PostScenarioBuilder builder(List<User> users) {
     return new PostScenarioBuilder(users);
@@ -120,6 +129,35 @@ public class PostScenarioSupport {
           posts.addAll(result.posts());
         }
       }
+      return this;
+    }
+
+    /**
+     * author 명의의 디자인 게시글 하나를 만들고, 에셋마다 지정한 타입 코드 하나씩 연결한다.
+     *
+     * @param typeCodeByComponent 에셋별 연결할 타입 코드 (순서 유지를 위해 LinkedHashMap 권장)
+     * @throws IllegalArgumentException 매핑이 비어 있거나 DB에 시딩되지 않은 타입 코드가 있는 경우
+     */
+    @Transactional
+    public PostScenarioBuilder withDesignBoardByTypeCode(User author,
+        Map<DesignComponent, TypeCode> typeCodeByComponent) {
+      if (typeCodeByComponent.isEmpty()) {
+        throw new IllegalArgumentException("typeCodeByComponent must not be empty");
+      }
+      Map<TypeCode, ComponentType> componentTypes = componentTypeRepository
+          .findAllByTypeCodeIn(typeCodeByComponent.values()).stream()
+          .collect(Collectors.toMap(ComponentType::getTypeCode, Function.identity()));
+      Post post = postSeeder.createOne(author, null, PostType.DESIGN_BOARD);
+      List<DesignBoard> boards = new ArrayList<>();
+      typeCodeByComponent.forEach((component, typeCode) -> {
+        ComponentType componentType = componentTypes.get(typeCode);
+        if (componentType == null) {
+          throw new IllegalArgumentException("component type must be seeded: " + typeCode);
+        }
+        boards.add(DesignBoardFixture.designBoard(post, component, componentType));
+      });
+      posts.add(post);
+      designBoards.addAll(designBoardRepository.saveAll(boards));
       return this;
     }
 
