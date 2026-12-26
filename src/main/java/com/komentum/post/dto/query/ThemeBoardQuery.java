@@ -60,6 +60,7 @@ public class ThemeBoardQuery {
     private boolean bookmarked;
     private boolean following;
     private String profileImage; // 사용자 프로필 이미지
+    private String authorPublicId;
 
     @QueryProjection
     public Detail(
@@ -76,7 +77,8 @@ public class ThemeBoardQuery {
         boolean liked,
         boolean bookmarked,
         boolean following,
-        String profileImage) {
+        String profileImage,
+        String authorPublicId) {
       this.postId = postId;
       this.title = title;
       this.content = content;
@@ -91,6 +93,7 @@ public class ThemeBoardQuery {
       this.bookmarked = bookmarked;
       this.following = following;
       this.profileImage = profileImage;
+      this.authorPublicId = authorPublicId;
     }
   }
 }
