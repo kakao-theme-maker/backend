@@ -1,6 +1,9 @@
 package com.komentum.user.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.komentum.test.MockMvcUtils;
@@ -12,6 +15,7 @@ import com.komentum.test.dto.MockMvcRequestDto;
 import com.komentum.test.dto.TestClientDto;
 import com.komentum.user.domain.User;
 import com.komentum.user.repository.FollowRepository;
+import com.komentum.user.repository.UserRepository;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +26,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpMethod;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 
 @SpringBootTest
 @EnableTestProfile
@@ -42,6 +47,9 @@ class FollowControllerTest {
 
   @Autowired
   private FollowRepository followRepository;
+
+  @Autowired
+  private UserRepository userRepository;
 
   private UserScenarioResult userScenarioResult;
 
@@ -103,6 +111,81 @@ class FollowControllerTest {
     unfollow(follower, missingPublicUserId, 404);
 
     assertThat(followRepository.count()).isZero();
+  }
+
+  @Test
+  @DisplayName("팔로워 목록은 최근 팔로우 순으로 이름, 프로필 이미지, 조회자의 팔로우 여부를 반환한다")
+  void findFollowers_returnsRecentFirstWithViewerFollowState() throws Exception {
+    User target = userScenarioResult.users().get(0);
+    User viewer = userScenarioResult.users().get(1);
+    User other = userScenarioResult.users().get(2);
+    other.setProfileImgUrl("https://profile-image.com/other.png");
+    userRepository.save(other);
+    follow(viewer, target.getPublicUserId(), 200);
+    follow(other, target.getPublicUserId(), 200);
+    follow(viewer, other.getPublicUserId(), 200);
+
+    findList(viewer, target.getPublicUserId(), "followers", "")
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.totalElements").value(2))
+        .andExpect(jsonPath("$.content[0].publicUserId").value(other.getPublicUserId()))
+        .andExpect(jsonPath("$.content[0].name").value(other.getName()))
+        .andExpect(jsonPath("$.content[0].profileImage").value(other.getProfileImgUrl()))
+        .andExpect(jsonPath("$.content[0].isFollowing").value(true))
+        .andExpect(jsonPath("$.content[1].publicUserId").value(viewer.getPublicUserId()))
+        .andExpect(jsonPath("$.content[1].isFollowing").value(false));
+  }
+
+  @Test
+  @DisplayName("팔로잉 목록은 대상이 팔로우한 사용자만 페이지 단위로 반환한다")
+  void findFollowing_returnsPagedFollowees() throws Exception {
+    User target = userScenarioResult.users().get(0);
+    User first = userScenarioResult.users().get(1);
+    User second = userScenarioResult.users().get(2);
+    follow(target, first.getPublicUserId(), 200);
+    follow(target, second.getPublicUserId(), 200);
+    follow(first, target.getPublicUserId(), 200);
+
+    findList(target, target.getPublicUserId(), "following", "?page=1&size=1&sort=unknown")
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.totalElements").value(2))
+        .andExpect(jsonPath("$.last").value(true))
+        .andExpect(jsonPath("$.content.length()").value(1))
+        .andExpect(jsonPath("$.content[0].publicUserId").value(first.getPublicUserId()))
+        .andExpect(jsonPath("$.content[0].isFollowing").value(true));
+  }
+
+  @Test
+  @DisplayName("팔로우 관계가 없으면 빈 목록을 반환한다")
+  void findFollowList_withoutRelationship_returnsEmptyPage() throws Exception {
+    User user = userScenarioResult.getFirstUser();
+
+    for (String type : new String[]{"followers", "following"}) {
+      findList(user, user.getPublicUserId(), type, "")
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.totalElements").value(0))
+          .andExpect(jsonPath("$.content").isEmpty());
+    }
+  }
+
+  @Test
+  @DisplayName("존재하지 않는 사용자의 팔로우 목록은 404, 비로그인 요청은 401을 반환한다")
+  void findFollowList_missingUserOrAnonymous_isRejected() throws Exception {
+    User user = userScenarioResult.getFirstUser();
+
+    for (String type : new String[]{"followers", "following"}) {
+      findList(user, UUID.randomUUID().toString(), type, "")
+          .andExpect(status().isNotFound());
+      mockMvc.perform(get("/api/users/{publicUserId}/" + type, user.getPublicUserId()))
+          .andExpect(status().isUnauthorized());
+    }
+  }
+
+  private ResultActions findList(User viewer, String publicUserId, String type, String query)
+      throws Exception {
+    return mockMvc.perform(mockMvcUtils.addAuthentication(
+        get("/api/users/" + publicUserId + "/" + type + query),
+        TestClientDto.fromEntity(viewer)));
   }
 
   private void follow(User follower, String followeePublicUserId, int statusCode)

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.komentum.designcomponent.dto.SeedResult;
 import com.komentum.designcomponent.enums.Platform;
+import com.komentum.designcomponent.enums.TypeCode;
 import com.komentum.designcomponent.repository.PlatformComponentTypeRepository;
 import com.komentum.designcomponent.service.seeder.ComponentTypeSeeder;
 import com.komentum.test.MockMvcUtils;
@@ -29,7 +30,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @AutoConfigureMockMvc
 public class PlatformComponentTypeControllerTest {
 
-  private final int PLATFORM_COMPONENT_TYPE_COUNT = 117;
+  private final int PLATFORM_COMPONENT_TYPE_COUNT = 118;
   User rootUser;
 
   @Autowired
@@ -75,12 +76,20 @@ public class PlatformComponentTypeControllerTest {
     // then
     assertThat(result.getCreated()).isEqualTo(PLATFORM_COMPONENT_TYPE_COUNT);
     assertThat(result.getUpdated()).isEqualTo(0);
-    assertThat(platformComponentTypeRepository.fetchJoinAllByPlatform(Platform.IOS))
+    var iosTypes = platformComponentTypeRepository.fetchJoinAllByPlatform(Platform.IOS);
+    assertThat(iosTypes)
         .extracting(platformComponentType -> platformComponentType.getPath())
         .contains(
             "chatroomBubbleSend01Selected@2x.png",
             "chatroomBubbleReceive02Selected@3x.png"
         );
+    TypeCode keypad = TypeCode.PASSCODE_STYLE_KEYPAD_PRESSED_IMAGE;
+    assertThat(iosTypes)
+        .extracting(type -> type.getComponentType().getTypeCode())
+        .containsOnlyOnce(keypad);
+    assertThat(platformComponentTypeRepository.fetchJoinAllByPlatform(Platform.ANDROID))
+        .extracting(type -> type.getComponentType().getTypeCode())
+        .doesNotContain(keypad);
   }
 
   @Test

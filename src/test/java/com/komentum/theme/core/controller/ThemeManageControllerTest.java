@@ -2,6 +2,7 @@ package com.komentum.theme.core.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -50,6 +51,7 @@ import com.komentum.theme.core.dto.ThemeCloneRequest.ThemeImageCloneRequest;
 import com.komentum.theme.core.dto.ThemeDetailResponse;
 import com.komentum.theme.core.dto.ThemeUpdateRequest;
 import com.komentum.theme.core.dto.ThemeUpdateRequest.ThemeStyleUpdateRequest;
+import com.komentum.theme.core.enums.ThemeType;
 import com.komentum.theme.core.repository.ThemeComponentRepository;
 import com.komentum.theme.core.repository.ThemeImageRepository;
 import com.komentum.theme.core.repository.ThemeStyleRepository;
@@ -669,6 +671,7 @@ class ThemeManageControllerTest {
     Map<TypeCode, ThemeImageCloneRequest> typeCodesWithoutPlatformSpecific = new HashMap<>(
         cloneRequest.getTypeCodes());
     typeCodesWithoutPlatformSpecific.remove(TypeCode.COMMON_ICO_THEME);
+    typeCodesWithoutPlatformSpecific.remove(TypeCode.PASSCODE_STYLE_KEYPAD_PRESSED_IMAGE);
     cloneRequest.setTypeCodes(typeCodesWithoutPlatformSpecific);
     Map<StyleCode, ThemeStyleUpdateRequest> styleCodesWithoutPlatformSpecific = new HashMap<>(
         cloneRequest.getStyleCodes());
@@ -680,7 +683,8 @@ class ThemeManageControllerTest {
     resultActions.andExpect(status().isCreated());
     ThemeDetailResponse response = mockMvcUtils.parseResponse(resultActions, new TypeReference<>() {
     });
-    assertThat(response.getTypeCodes()).doesNotContainKey(TypeCode.COMMON_ICO_THEME);
+    assertThat(response.getTypeCodes()).doesNotContainKeys(TypeCode.COMMON_ICO_THEME,
+        TypeCode.PASSCODE_STYLE_KEYPAD_PRESSED_IMAGE);
     assertThat(response.getStyleCodes()).doesNotContainKey(StyleCode.CHAT_ROOM_BACKGROUND_COLOR);
   }
 
@@ -886,6 +890,56 @@ class ThemeManageControllerTest {
             tuple(StyleCode.SECTION_TITLE_STYLE_BORDER_COLOR, "#26664242"),
             tuple(StyleCode.TABBAR_STYLE_BACKGROUND_COLOR, "#00FFFFFF"),
             tuple(StyleCode.INPUT_BAR_STYLE_CHAT_BUTTON_NORMAL_BACKGROUND_COLOR, "#0A000000"));
+  }
+
+  /** 기존 기본 테마에 키패드 이미지를 한 번만 등록하고 사용자 테마의 교체·삭제 응답을 확인한다. */
+  @Test
+  @DisplayName("키패드 눌림 이미지를 교체·삭제해도 재시딩 시 기본 이미지가 중복 등록되지 않는다")
+  void updateTheme_keypadPressedImage() throws Exception {
+    User rootUser = userScenarioSupport.builder().withRootUser().build().rootUser();
+    themeMetaDataScenarioSupport.builder().withAll().build();
+    ThemeComponent existingDefault = themeComponentRepository.save(ThemeComponent.builder()
+        .themeType(ThemeType.DEFAULT)
+        .themeCode("apeach_5031cb08-7ae9-40a7-a57c-2d24bd93f2d5")
+        .themeName("apeach").versionNumber("0").user(rootUser).build());
+    when(fileManager.resolvePublicFileUrl(anyString()))
+        .thenAnswer(invocation -> "/uploads/" + invocation.getArgument(0));
+
+    var seed = mockMvcUtils.addAuthentication(MockMvcRequestBuilders.post("/api/themes/default/seed"),
+        TestClientDto.fromEntity(rootUser));
+    mockMvc.perform(seed).andExpect(status().isOk());
+
+    TypeCode typeCode = TypeCode.PASSCODE_STYLE_KEYPAD_PRESSED_IMAGE;
+    String imageInfo = "$.typeCodes.passcodeStyleKeypadPressedImage";
+    ResultActions created = mockMvc.perform(mockMvcUtils.addAuthentication(
+        MockMvcRequestBuilders.post("/api/themes"), TestClientDto.fromEntity(testUser)))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath(imageInfo + ".platformScope").value("ios"))
+        .andExpect(jsonPath(imageInfo + ".imageUrl").isNotEmpty());
+    ThemeDetailResponse response = mockMvcUtils.parseResponse(created, new TypeReference<>() {
+    });
+    Integer themeId = response.getThemeComponentId();
+    var defaultImage = response.getTypeCodes().get(typeCode);
+
+    doThemeUpdateRequest(themeId, ThemeRequestFixture.emptyUpdateRequest(), testUser,
+        MockMultipartFileUtils.generateSamplePngFormData(typeCode.getTypeCode()))
+        .andExpect(status().isNoContent());
+    mockMvc.perform(MockMvcRequestBuilders.get("/api/themes/{id}", themeId))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath(imageInfo + ".imageUrl").isNotEmpty())
+        .andExpect(jsonPath(imageInfo + ".imageUrl").value(not(defaultImage.getImageUrl())));
+
+    doThemeUpdateRequest(themeId, ThemeRequestFixture.deleteUpdateRequest(typeCode), testUser)
+        .andExpect(status().isNoContent());
+
+    long assetCount = designComponentRepository.count();
+    mockMvc.perform(seed).andExpect(status().isOk());
+    assertThat(designComponentRepository.count()).isEqualTo(assetCount);
+    assertThat(findDesignComponentIdMap(existingDefault))
+        .containsEntry(typeCode, defaultImage.getDesignComponentId());
+    mockMvc.perform(MockMvcRequestBuilders.get("/api/themes/{id}", themeId))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath(imageInfo).doesNotExist());
   }
 
   private ThemeComponent createThemeUsing(DesignComponent component) {

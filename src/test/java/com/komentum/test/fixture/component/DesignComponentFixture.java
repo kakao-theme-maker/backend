@@ -30,6 +30,13 @@ public final class DesignComponentFixture {
   }
 
   /**
+   * 서비스 단위 테스트에서 사용할 ID와 파일명이 지정된 에셋을 생성한다.
+   */
+  public static DesignComponent designComponent(int id, String fileName) {
+    return create(id, null, fileName, true);
+  }
+
+  /**
    * ID 유무와 관계없이 동일한 생성 경로로 에셋을 구성한다.
    */
   private static DesignComponent create(Integer id, User owner, String fileName, Boolean isPublic) {

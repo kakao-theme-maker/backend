@@ -225,6 +225,16 @@
           }
         }
       },
+      "passcodeStyleKeypadPressedImage": {
+        "name": "잠금화면 키패드 버튼 이미지 (눌린 상태)",
+        "description": "카카오톡 잠금화면의 키패드 버튼이 눌린 상태의 이미지입니다.",
+        "platform": "ios",
+        "usage": {
+          "passcode": {
+            "description": "잠금화면 키패드 버튼 이미지 (눌린 상태)"
+          }
+        }
+      },
       "chatRoomBackgroundImage": {
         "name": "채팅방 배경 이미지",
         "description": "채팅방 배경 이미지",
@@ -747,7 +757,8 @@
           "passcodeStyleBulletSelectedFirstImage",
           "passcodeStyleBulletSelectedSecondImage",
           "passcodeStyleBulletSelectedThirdImage",
-          "passcodeStyleBulletSelectedFourthImage"
+          "passcodeStyleBulletSelectedFourthImage",
+          "passcodeStyleKeypadPressedImage"
         ]
       },
       "moreTab": {
@@ -1847,6 +1858,15 @@
               "path": "passcodeImgCode04Selected@3x.png",
               "width": 132,
               "height": 132,
+              "fileExtension": "png"
+            }
+          ],
+          "passcodeStyleKeypadPressedImage": [
+            {
+              "code": "iOSPasscodeStyleKeypadPressedImage3x",
+              "path": "passcodeKeypadPressed@3x.png",
+              "width": 180,
+              "height": 180,
               "fileExtension": "png"
             }
           ],

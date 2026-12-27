@@ -10,6 +10,7 @@ public enum TypeCodeGroup {
   TABBAR_ICON("탭 아이콘"),
   PASSCODE_BACKGROUND("잠금 배경"),
   PASSCODE_BULLET("잠금 불릿"),
+  PASSCODE_KEYPAD("잠금 키패드"),
   CHATROOM_BACKGROUND("채팅방 배경"),
   CHATROOM_BUBBLE("채팅방 말풍선"),
   SERVICE_BUTTON("서비스 버튼"),

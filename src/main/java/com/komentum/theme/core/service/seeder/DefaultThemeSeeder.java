@@ -26,6 +26,7 @@ import com.komentum.theme.core.enums.ThemeType;
 import com.komentum.theme.core.repository.ThemeComponentRepository;
 import com.komentum.theme.core.repository.ThemeImageRepository;
 import com.komentum.theme.core.repository.ThemeStyleRepository;
+import com.komentum.theme.ios.editor.IosThemeTemplateExtractor;
 import com.komentum.user.domain.User;
 import com.komentum.user.service.UserEntityFinder;
 import jakarta.persistence.EntityNotFoundException;
@@ -74,6 +75,7 @@ public class DefaultThemeSeeder {
   private final PlatformColorStyleService platformColorStyleService;
   private final XmlEditor xmlEditor;
   private final ThemePathManager themePathManager;
+  private final IosThemeTemplateExtractor iosThemeTemplateExtractor;
 
   private static final String THEME_CODE_JSON_PATH = "defaultThemes/themeCode.json";
   private static final String DEFAULT_THEME_INFO_LIST_KEY = "defaultThemeInfoList";
@@ -114,8 +116,8 @@ public class DefaultThemeSeeder {
   }
 
   /**
-   * 디폴트 테마 압축 파일로부터 테마 데이터를 생성한다
-   * */
+   * 기본 테마 데이터를 생성한다.
+   */
   @Transactional
   public void seedDefaultThemes(String publicUserId) {
     // 1. 필요한 데이터 조회 ( user, context )
@@ -160,6 +162,7 @@ public class DefaultThemeSeeder {
         }
       }
     }
+    seedMissingKeypadImage(rootUser, context);
   }
 
   /**
@@ -237,14 +240,19 @@ public class DefaultThemeSeeder {
     List<DesignComponent> designComponentsToSave = new ArrayList<>();
     for (TypeCode typeCode : typeCodes) {
       ComponentType componentType = context.componentTypeMap.get(typeCode);
+      if (componentType != null && !componentType.getPlatformScope().supports(Platform.ANDROID)) {
+        continue;
+      }
       List<PlatformComponentType> platformComponentTypes = context.platformComponentTypeMap.get(
           typeCode);
       if (platformComponentTypes == null || componentType == null) {
         throw new EntityNotFoundException(
             "platformComponentType with typeCode" + typeCode.getTypeCode() + "not exists");
       }
-      DesignComponent designComponent = createDefaultDesignComponent(user, themeRootPath,
-          platformComponentTypes);
+      Path imagePath = themePathManager.getAndroidThemeImagePath(themeRootPath,
+          platformComponentTypes.get(0).getPath());
+      DesignComponent designComponent = createDefaultDesignComponent(user,
+          Files.readAllBytes(imagePath));
       designComponentsToSave.add(designComponent);
       themeImages.add(ThemeImage.builder()
           .themeComponent(theme)
@@ -257,15 +265,52 @@ public class DefaultThemeSeeder {
   }
 
   /**
+   * 키패드 눌림 이미지가 없는 기본 테마에만 iOS 템플릿의 원본을 한 번 업로드해 연결한다.
+   *
+   * @throws EntityNotFoundException 키패드 타입 또는 iOS 매핑이 없는 경우
+   * @throws UncheckedIOException 템플릿에서 키패드 이미지를 읽을 수 없는 경우
+   */
+  private void seedMissingKeypadImage(User user, DefaultThemeContext context) {
+    TypeCode typeCode = TypeCode.PASSCODE_STYLE_KEYPAD_PRESSED_IMAGE;
+    ComponentType keypad = context.componentTypeMap.get(typeCode);
+    if (keypad == null) {
+      throw new EntityNotFoundException("Missing component type: " + typeCode.getTypeCode());
+    }
+    List<ThemeComponent> themes = themeComponentRepository.findByThemeType(ThemeType.DEFAULT)
+        .stream()
+        .filter(theme -> theme.getThemeImages().stream()
+            .noneMatch(image -> image.getComponentType().getTypeCode() == typeCode))
+        .toList();
+    if (themes.isEmpty()) {
+      return;
+    }
+    List<PlatformComponentType> mappings = platformComponentTypeService
+        .findTypeCodeMapByPlatform(Platform.IOS).get(typeCode);
+    if (mappings == null) {
+      throw new EntityNotFoundException("Missing iOS mapping: " + typeCode.getTypeCode());
+    }
+    byte[] image;
+    try {
+      image = iosThemeTemplateExtractor.readTemplateImage(mappings.get(0).getPath());
+    } catch (IOException e) {
+      throw new UncheckedIOException("Failed to read default keypad image", e);
+    }
+    DesignComponent asset = designComponentRepository.save(
+        createDefaultDesignComponent(user, image));
+    for (ThemeComponent theme : themes) {
+      theme.addThemeImage(ThemeImage.builder()
+          .componentType(keypad)
+          .designComponent(asset)
+          .build());
+    }
+  }
+
+  /**
    * design component를 생성한다.
    * */
-  private DesignComponent createDefaultDesignComponent(User user, Path themeRootPath,
-      List<PlatformComponentType> platformComponentTypes)
-      throws IOException {
-    PlatformComponentType pct = platformComponentTypes.get(0);
-    Path imagePath = themePathManager.getAndroidThemeImagePath(themeRootPath, pct.getPath());
+  private DesignComponent createDefaultDesignComponent(User user, byte[] image) {
     String fileName = UUID.randomUUID().toString();
-    fileManager.uploadPublicFile(Files.readAllBytes(imagePath), fileName);
+    fileManager.uploadPublicFile(image, fileName);
     return DesignComponent.builder()
         .fileName(fileName)
         .user(user)
