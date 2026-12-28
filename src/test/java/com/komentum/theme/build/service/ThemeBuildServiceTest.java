@@ -50,7 +50,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest
-@ActiveProfiles("automated-test")
+@ActiveProfiles("test")
 class ThemeBuildServiceTest {
 
   @Autowired

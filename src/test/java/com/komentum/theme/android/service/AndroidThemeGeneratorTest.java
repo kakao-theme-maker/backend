@@ -16,7 +16,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
-@ActiveProfiles("automated-test")
+@ActiveProfiles("test")
 class AndroidThemeGeneratorTest {
 
   @Autowired

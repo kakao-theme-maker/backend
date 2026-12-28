@@ -36,7 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.ANY)
-@ActiveProfiles("automated-test")
+@ActiveProfiles("test")
 class DesignComponentServiceTest {
 
   @Autowired

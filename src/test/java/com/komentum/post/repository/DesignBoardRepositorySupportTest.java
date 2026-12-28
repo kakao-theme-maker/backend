@@ -33,7 +33,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.test.context.ActiveProfiles;
 
 @DataJpaTest
-@ActiveProfiles("automated-test")
+@ActiveProfiles("test")
 class DesignBoardRepositorySupportTest {
 
   @Autowired

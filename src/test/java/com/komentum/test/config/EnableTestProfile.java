@@ -11,7 +11,7 @@ import org.springframework.test.context.ActiveProfiles;
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @Inherited
-@ActiveProfiles("automated-test")
+@ActiveProfiles("test")
 @Import({GlobalTestMockManager.class})
 public @interface EnableTestProfile {
 
