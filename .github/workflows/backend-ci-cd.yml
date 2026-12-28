@@ -31,6 +31,17 @@ jobs:
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
+      # 비공개 backend_config는 읽기 전용 deploy key로, 이 커밋이 가리키는 버전을 받는다.
+      - name: Read the pinned backend_config commit
+        id: config
+        run: echo "sha=$(git rev-parse HEAD:backend_config)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: kakao-theme-maker/backend_config
+          ref: ${{ steps.config.outputs.sha }}
+          ssh-key: ${{ secrets.BACKEND_CONFIG_DEPLOY_KEY }}
+          path: backend_config
+          persist-credentials: false
       - name: Test deployment with a commit SHA tag
         run: bash docker/test/deploy-commit-tag-test.sh
       - uses: actions/setup-java@03ad4de0992f5dab5e18fcb136590ce7c4a0ac95 # v5
@@ -38,16 +49,13 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      # APK 통합 테스트가 기본 경로에서 읽을 일회용 서명 키를 만든다.
-      - name: Generate a signing key for the APK integration test
-        run: |
-          mkdir -p build/test-keystore
-          keytool -genkeypair -alias release -keyalg RSA -keysize 2048 -validity 1 \
-            -keystore build/test-keystore/release.jks -storepass 123456 -keypass 123456 -dname CN=CI
+      # 로컬 파일 저장소가 쓰는 고정 경로를 러너 사용자 권한으로 미리 만든다.
+      - name: Prepare the local upload directory
+        run: sudo install -d -o "$(id -u)" -g "$(id -g)" /data/uploads
       - name: Run all tests and build the executable JAR
         run: ./gradlew test bootJar --no-build-cache --no-daemon
       # Flyway 통합 테스트는 Docker가 없으면 건너뛰므로 결과 XML에서 실행 여부를 확인한다.
-      # JAR에 설정 파일이나 서명 키가 들어갔거나, 패키징된 마이그레이션이 원본과 다르면 빌드를 중단한다.
+      # JAR에 backend_config 디렉터리나 서명 키가 들어갔거나, 패키징된 마이그레이션이 원본과 다르면 빌드를 중단한다.
       - name: Verify Flyway test execution and JAR contents
         shell: bash
         run: |
@@ -60,7 +68,7 @@ jobs:
           PY
           jar=build/libs/kakao-theme-maker.jar
           unzip -Z1 "$jar" > "$RUNNER_TEMP/jar-entries"
-          if grep -Ei '(^|/)(application[^/]*\.(ya?ml|properties)|backend_config/|keystore/|[^/]*\.(jks|keystore|p12|pfx)$)' "$RUNNER_TEMP/jar-entries"; then
+          if grep -Ei '(^|/)(backend_config/|keystore/|[^/]*\.(jks|keystore|p12|pfx)$)' "$RUNNER_TEMP/jar-entries"; then
             exit 1
           fi
           unzip -q "$jar" 'BOOT-INF/classes/db/migration/*' -d "$RUNNER_TEMP/jar"
