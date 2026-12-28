@@ -194,6 +194,18 @@ MYSQL_ROOT_HOST=%
 
 배포 이미지는 테스트가 통과한 JAR를 사용합니다. 환경 설정은 JAR에 포함되며, 민감값은 서버의 `backend.env` 환경 변수로, 서명 키는 서버 파일로 제공합니다.
 
+### 이미지 직접 빌드
+
+개발·운영 배포는 CI가 만든 이미지를 사용합니다. 로컬에서 이미지를 직접 만들 때는 저장소 루트에서 실행합니다.
+
+```bash
+./gradlew bootJar && docker build -t kakao-theme-maker:local .
+```
+
+Dockerfile은 미리 만든 JAR를 복사하므로, 소스나 설정을 바꾸면 두 명령을 함께 다시 실행해야 합니다. x86용은 `docker build`에 `--platform linux/amd64`를, ARM64용은 `--platform linux/arm64`를 붙입니다.
+
+`image_builder.sh`는 이미지를 Docker Hub에 바로 푸시하므로 로컬 확인용으로 사용하지 않습니다.
+
 ## 테스트
 
 전체 테스트는 다음 명령으로 실행합니다.
