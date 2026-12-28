@@ -108,11 +108,12 @@ src/main/java/com/komentum
 
 ### 설정 파일
 
-로컬 `bootRun`은 설정 서브모듈을 외부 설정 경로로 읽습니다. 배포 컨테이너는 같은 디렉터리의 공통 설정과 선택한 프로필 파일을 `/app/config`에 마운트합니다.
+Gradle 빌드와 실행 과정은 다음 설정 파일을 `src/main/resources` 또는 `src/test/resources`로 복사하도록 구성되어 있습니다.
 
 ```text
 backend_config/dev/monolithic/application.yml
 backend_config/dev/monolithic/application-{dev,prod}.yml
+backend_config/dev/monolithic/application-test.yml
 ```
 
 로컬 실행 전 `application.yml`에는 최소한 다음 값이 필요합니다.
@@ -140,6 +141,18 @@ file:
 ```
 
 Kakao OAuth, AWS S3, CloudFront, allowed origin, token 만료 시간은 환경별 설정 파일이나 환경 변수로 관리합니다. 실제 secret 값은 저장소에 커밋하지 않습니다.
+
+다음 민감값은 설정 파일에서 환경 변수로 참조하므로, 로컬 `bootRun`과 배포 서버 모두에 지정해야 합니다. S3 키는 `file.storage`가 `s3`일 때만 필요합니다.
+
+```text
+KAKAO_CLIENT_ID
+KAKAO_CLIENT_SECRET
+JWT_SECRET
+AWS_S3_ACCESS_KEY
+AWS_S3_SECRET_KEY
+TEST_USER_PASSWORD
+SPRING_DATASOURCE_PASSWORD
+```
 
 ### 실행 명령
 
@@ -179,7 +192,7 @@ MYSQL_DATABASE=theme_database
 MYSQL_ROOT_HOST=%
 ```
 
-배포 이미지는 테스트가 통과한 JAR를 사용합니다. 환경 설정과 서명 키는 서버에서 제공합니다.
+배포 이미지는 테스트가 통과한 JAR를 사용합니다. 환경 설정은 JAR에 포함되며, 민감값은 서버의 `backend.env` 환경 변수로, 서명 키는 서버 파일로 제공합니다.
 
 ## 테스트
 
@@ -189,7 +202,7 @@ MYSQL_ROOT_HOST=%
 ./gradlew test
 ```
 
-테스트는 저장소의 `automated-test` 설정, H2, Embedded Redis를 사용합니다. Flyway 검증에는 Docker의 MySQL 8.0.46이 필요합니다. Android 통합 테스트는 Docker 빌더와 테스트용 `release.jks`를 사용하며, CI에서 생성하는 키의 디렉터리를 `THEME_ANDROID_KEYSTORE_TEST_HOST_PATH`로 전달합니다.
+테스트는 H2와 Embedded Redis를 사용합니다. Gradle의 `copyConfig`와 `copyTestConfig` task가 `backend_config/dev/monolithic`의 `application.yml`, `application-test.yml`, 테스트용 `release.jks`를 복사하므로 `backend_config` 서브모듈이 필요하며, 환경 변수는 지정하지 않아도 됩니다. Flyway 검증과 Android 통합 테스트에는 Docker가 필요합니다.
 
 테스트 작성 시 권장 기준은 다음과 같습니다.
 
