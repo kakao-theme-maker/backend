@@ -80,7 +80,7 @@ class FollowServiceTest {
     given(followRepository.findByFollowee(follower, expected))
         .willReturn(Page.empty(expected));
 
-    followService.findFollowers("follower", "viewer",
+    followService.findFollowers("follower", "viewer", null,
         PageRequest.of(2, 500, Sort.by("unknown")));
 
     verify(followRepository).findByFollowee(follower, expected);

@@ -685,7 +685,9 @@ public class DesignBoardControllerTest {
         .andExpect(jsonPath("$.bookmarked").exists())
         .andExpect(jsonPath("$.bookmarked").value(false))
         .andExpect(jsonPath("$.following").exists())
-        .andExpect(jsonPath("$.following").value(false));
+        .andExpect(jsonPath("$.following").value(false))
+        .andExpect(jsonPath("$.authorPublicId")
+            .value(targetPost.getUser().getPublicUserId()));
     DesignBoardDetailDto response = mockMvcUtils.parseResponse(result, new TypeReference<>() {
     });
     // then

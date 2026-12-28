@@ -40,6 +40,9 @@ public class ThemeBoardDto {
     @Schema(description = "작성자 이름")
     private String userName;
 
+    @Schema(description = "게시글 작성자 공개 식별자")
+    private String authorPublicId;
+
     @Schema(description = "게시글 생성일")
     private String createdAt;
 

@@ -454,7 +454,9 @@ class ThemeBoardControllerTest {
         .andExpect(jsonPath("$.bookmarked").exists())
         .andExpect(jsonPath("$.bookmarked").value(false))
         .andExpect(jsonPath("$.following").exists())
-        .andExpect(jsonPath("$.following").value(false));
+        .andExpect(jsonPath("$.following").value(false))
+        .andExpect(jsonPath("$.authorPublicId")
+            .value(targetPost.getUser().getPublicUserId()));
     ThemeBoardDetailDto response = mockMvcUtils.parseResponse(result, new TypeReference<>() {
     });
     // then

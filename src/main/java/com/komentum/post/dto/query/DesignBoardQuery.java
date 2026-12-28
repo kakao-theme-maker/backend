@@ -24,6 +24,7 @@ public class DesignBoardQuery {
     private boolean bookmarked;
     private boolean following;
     private String profileImage;
+    private String authorPublicId;
 
     @QueryProjection
     public Detail(
@@ -39,7 +40,8 @@ public class DesignBoardQuery {
         boolean liked,
         boolean bookmarked,
         boolean following,
-        String profileImage) {
+        String profileImage,
+        String authorPublicId) {
       this.postId = postId;
       this.title = title;
       this.content = content;
@@ -53,6 +55,7 @@ public class DesignBoardQuery {
       this.bookmarked = bookmarked;
       this.following = following;
       this.profileImage = profileImage;
+      this.authorPublicId = authorPublicId;
     }
   }
 

@@ -127,7 +127,8 @@ public class ThemeBoardRepositorySupport {
             postRepositorySupport.isPreferred(post, client),
             postRepositorySupport.isBookmarked(post, client),
             postRepositorySupport.isFollowing(user, client),
-            user.profileImgUrl
+            user.profileImgUrl,
+            user.publicUserId
         ))
         .from(themeBoard)
         .join(themeBoard.themeComponent, themeComponent)

@@ -21,6 +21,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -56,7 +58,7 @@ class FollowControllerTest {
   @BeforeEach
   void setUp() {
     userScenarioResult = userScenarioSupport.builder()
-        .withUsers(3)
+        .withUsers(4)
         .build();
   }
 
@@ -179,6 +181,90 @@ class FollowControllerTest {
       mockMvc.perform(get("/api/users/{publicUserId}/" + type, user.getPublicUserId()))
           .andExpect(status().isUnauthorized());
     }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"followers", "following"})
+  @DisplayName("이름 검색은 부분 일치한 사용자만 최근 팔로우 순으로 페이징하고 전체 개수도 검색 결과를 따른다")
+  void findFollowList_withKeyword_filtersBeforePaging(String type) throws Exception {
+    User target = userScenarioResult.users().get(0);
+    User older = rename(userScenarioResult.users().get(1), "Kim Minsu");
+    User unmatched = rename(userScenarioResult.users().get(2), "이영희");
+    User newer = rename(userScenarioResult.users().get(3), "minsu Park");
+    for (User user : new User[]{older, newer, unmatched}) {
+      connect(target, user, type);
+    }
+
+    findList(target, target.getPublicUserId(), type, "?size=1", " MINSU ")
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.totalElements").value(2))
+        .andExpect(jsonPath("$.totalPages").value(2))
+        .andExpect(jsonPath("$.content.length()").value(1))
+        .andExpect(jsonPath("$.content[0].publicUserId").value(newer.getPublicUserId()));
+    findList(target, target.getPublicUserId(), type, "?page=1&size=1", "minsu")
+        .andExpect(jsonPath("$.content[0].publicUserId").value(older.getPublicUserId()));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"followers", "following"})
+  @DisplayName("검색어가 비어 있으면 전체를, 일치가 없거나 LIKE 특수문자뿐이면 빈 목록을 반환한다")
+  void findFollowList_blankOrUnmatchedKeyword(String type) throws Exception {
+    User target = userScenarioResult.users().get(0);
+    connect(target, userScenarioResult.users().get(1), type);
+    connect(target, userScenarioResult.users().get(2), type);
+
+    for (String blank : new String[]{"", "   "}) {
+      findList(target, target.getPublicUserId(), type, "", blank)
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.totalElements").value(2));
+    }
+    for (String unmatched : new String[]{"없는이름", "%", "_"}) {
+      findList(target, target.getPublicUserId(), type, "", unmatched)
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.totalElements").value(0))
+          .andExpect(jsonPath("$.content").isEmpty());
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"followers", "following"})
+  @DisplayName("이름 검색어 앞뒤의 전각 공백은 제거하고, 전각 공백뿐이면 전체 목록을 반환한다")
+  void findFollowList_ideographicSpaceKeyword_isStripped(String type) throws Exception {
+    User target = userScenarioResult.users().get(0);
+    User matched = rename(userScenarioResult.users().get(1), "김민수");
+    connect(target, matched, type);
+    connect(target, rename(userScenarioResult.users().get(2), "이영희"), type);
+
+    for (String keyword : new String[]{"민수", "\u3000민수\u3000"}) {
+      findList(target, target.getPublicUserId(), type, "", keyword)
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.totalElements").value(1))
+          .andExpect(jsonPath("$.content[0].publicUserId").value(matched.getPublicUserId()));
+    }
+    findList(target, target.getPublicUserId(), type, "", "\u3000")
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.totalElements").value(2));
+  }
+
+  private User rename(User user, String name) {
+    user.setName(name);
+    return userRepository.save(user);
+  }
+
+  /** 대상의 팔로워 또는 팔로잉 목록에 상대 사용자가 나타나도록 팔로우한다. */
+  private void connect(User target, User other, String type) throws Exception {
+    if (type.equals("followers")) {
+      follow(other, target.getPublicUserId(), 200);
+    } else {
+      follow(target, other.getPublicUserId(), 200);
+    }
+  }
+
+  private ResultActions findList(User viewer, String publicUserId, String type, String query,
+      String keyword) throws Exception {
+    return mockMvc.perform(mockMvcUtils.addAuthentication(
+        get("/api/users/" + publicUserId + "/" + type + query).param("keyword", keyword),
+        TestClientDto.fromEntity(viewer)));
   }
 
   private ResultActions findList(User viewer, String publicUserId, String type, String query)

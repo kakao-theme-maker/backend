@@ -1,5 +1,6 @@
 package com.komentum.user.service;
 
+import com.komentum.global.utils.StringUtils;
 import com.komentum.user.domain.Follow;
 import com.komentum.user.domain.User;
 import com.komentum.user.dto.FollowUserResponseDto;
@@ -61,13 +62,19 @@ public class FollowService {
    *
    * @param publicUserId 대상 사용자의 공개 ID
    * @param viewerPublicUserId 팔로우 여부의 기준이 되는 조회자의 공개 ID
+   * @param keyword 이름 검색어 (null 또는 공백이면 전체 조회)
    * @param pageable 페이지 번호와 크기 (정렬은 무시한다)
    * @throws com.komentum.global.exception.ResourceNotFoundException 대상 사용자가 없는 경우
    */
   public Page<FollowUserResponseDto> findFollowers(String publicUserId, String viewerPublicUserId,
-      Pageable pageable) {
+      String keyword, Pageable pageable) {
     User user = userEntityFinder.findUserEntity(publicUserId);
-    Page<Follow> follows = followRepository.findByFollowee(user, toFollowPageable(pageable));
+    Pageable followPageable = toFollowPageable(pageable);
+    String normalizedKeyword = StringUtils.normalizeKeyword(keyword);
+    Page<Follow> follows = normalizedKeyword != null
+        ? followRepository.findByFolloweeAndFollower_NameContainingIgnoreCase(
+        user, normalizedKeyword, followPageable)
+        : followRepository.findByFollowee(user, followPageable);
     return toResponsePage(follows, Follow::getFollower, viewerPublicUserId);
   }
 
@@ -76,13 +83,19 @@ public class FollowService {
    *
    * @param publicUserId 대상 사용자의 공개 ID
    * @param viewerPublicUserId 팔로우 여부의 기준이 되는 조회자의 공개 ID
+   * @param keyword 이름 검색어 (null 또는 공백이면 전체 조회)
    * @param pageable 페이지 번호와 크기 (정렬은 무시한다)
    * @throws com.komentum.global.exception.ResourceNotFoundException 대상 사용자가 없는 경우
    */
   public Page<FollowUserResponseDto> findFollowing(String publicUserId, String viewerPublicUserId,
-      Pageable pageable) {
+      String keyword, Pageable pageable) {
     User user = userEntityFinder.findUserEntity(publicUserId);
-    Page<Follow> follows = followRepository.findByFollower(user, toFollowPageable(pageable));
+    Pageable followPageable = toFollowPageable(pageable);
+    String normalizedKeyword = StringUtils.normalizeKeyword(keyword);
+    Page<Follow> follows = normalizedKeyword != null
+        ? followRepository.findByFollowerAndFollowee_NameContainingIgnoreCase(
+        user, normalizedKeyword, followPageable)
+        : followRepository.findByFollower(user, followPageable);
     return toResponsePage(follows, Follow::getFollowee, viewerPublicUserId);
   }
 

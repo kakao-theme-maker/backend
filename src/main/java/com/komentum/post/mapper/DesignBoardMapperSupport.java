@@ -92,6 +92,7 @@ public class DesignBoardMapperSupport {
         .content(detail.getContent())
         .userEmail(detail.getUserEmail())
         .userName(detail.getUserName())
+        .authorPublicId(detail.getAuthorPublicId())
         .createdAt(DateUtils.convertToDateString(detail.getCreatedAt()))
         .previewImageUrl(previewImageList)
         .prefers(detail.getPrefers())

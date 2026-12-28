@@ -35,6 +35,20 @@ public interface FollowRepository extends JpaRepository<Follow, Long> {
   Page<Follow> findByFollower(User follower, Pageable pageable);
 
   /**
+   * 대상 사용자의 팔로워 중 이름에 검색어가 포함된 관계만 조회한다. (대소문자 무시)
+   */
+  @EntityGraph(attributePaths = "follower")
+  Page<Follow> findByFolloweeAndFollower_NameContainingIgnoreCase(User followee, String keyword,
+      Pageable pageable);
+
+  /**
+   * 대상 사용자의 팔로잉 중 이름에 검색어가 포함된 관계만 조회한다. (대소문자 무시)
+   */
+  @EntityGraph(attributePaths = "followee")
+  Page<Follow> findByFollowerAndFollowee_NameContainingIgnoreCase(User follower, String keyword,
+      Pageable pageable);
+
+  /**
    * 후보 사용자 중 조회자가 팔로우하고 있는 사용자의 ID만 조회한다.
    *
    * @param followerPublicUserId 조회자의 공개 ID
