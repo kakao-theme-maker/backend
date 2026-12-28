@@ -98,6 +98,9 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # 이 저장소의 배포 작업임을 Tailscale에 증명할 때 쓴다.
     # master에 push한 경우만 운영 환경에 배포한다. dev에 push하거나 PR에 deploy-test를 붙이면 개발 환경에 배포한다.
     environment: ${{ github.ref == 'refs/heads/master' && 'production' || 'development' }}
     # 같은 환경의 배포가 겹치지 않게 하고, 새 배포 요청이 와도 진행 중인 배포는 끝까지 실행한다.
@@ -109,6 +112,13 @@ jobs:
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
+      # 서버의 SSH 포트를 공개하지 않으므로, 배포하는 동안만 서버와 같은 Tailscale 네트워크에 들어간다.
+      - uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ vars.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ vars.TS_AUDIENCE }}
+          tags: tag:ci
+          ping: ${{ vars.DEPLOY_HOST }}
       # 빌드한 커밋의 배포 스크립트와 Compose 파일을 SSH로 함께 보내고, 서버에서 해당 이미지로 배포한다.
       - name: Deploy the commit-tagged image over SSH
         shell: bash
