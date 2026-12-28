@@ -142,7 +142,7 @@ file:
 
 Kakao OAuth, AWS S3, CloudFront, allowed origin, token 만료 시간은 환경별 설정 파일이나 환경 변수로 관리합니다. 실제 secret 값은 저장소에 커밋하지 않습니다.
 
-다음 민감값은 설정 파일에서 환경 변수로 참조하므로, 로컬 `bootRun`과 배포 서버 모두에 지정해야 합니다. S3 키는 `file.storage`가 `s3`일 때만 필요합니다.
+다음 민감값은 설정 파일에서 환경 변수로 참조하므로 배포 서버에 지정해야 합니다. 저장소 루트에서 `dev` 프로필로 직접 실행할 때는 로컬용 기본값을 사용하므로 지정하지 않아도 됩니다. 직접 만든 이미지를 Docker로 실행할 때는 이 기본값이 이미지에 없으므로 지정해야 합니다. S3 키는 `file.storage`가 `s3`일 때만 필요합니다.
 
 ```text
 KAKAO_CLIENT_ID
@@ -157,7 +157,7 @@ SPRING_DATASOURCE_PASSWORD
 ### 실행 명령
 
 ```bash
-./gradlew bootRun
+./gradlew bootRun --args='--spring.profiles.active=dev'
 ```
 
 기본 서버 포트는 `8080`입니다.
