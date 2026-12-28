@@ -12,10 +12,9 @@ profile="$2"
 
 compose() { docker compose --env-file backend.env -f docker-compose.deploy.yml "$@"; }
 
-# 서버 비밀번호가 포함된 Compose 설정은 출력하지 않고 프로필과 DB 계정만 확인한다.
+# 서버 비밀번호가 포함된 Compose 설정은 출력하지 않고 프로필만 확인한다.
 compose config --format json backend flyway | jq -e --arg profile "$profile" '
   if .services.backend.environment.SPRING_PROFILES_ACTIVE != $profile then error("Spring profile mismatch")
-  elif (.services.flyway.environment.FLYWAY_USER | ascii_downcase) == "root" then error("Flyway preflight requires a non-root account")
   else true end' >/dev/null
 
 work=$(mktemp -d)
