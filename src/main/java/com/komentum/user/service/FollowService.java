@@ -1,5 +1,6 @@
 package com.komentum.user.service;
 
+import com.komentum.global.utils.StringUtils;
 import com.komentum.user.domain.Follow;
 import com.komentum.user.domain.User;
 import com.komentum.user.dto.FollowUserResponseDto;
@@ -16,7 +17,6 @@ import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.util.StringUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
@@ -70,9 +70,10 @@ public class FollowService {
       String keyword, Pageable pageable) {
     User user = userEntityFinder.findUserEntity(publicUserId);
     Pageable followPageable = toFollowPageable(pageable);
-    Page<Follow> follows = StringUtils.hasText(keyword)
+    String normalizedKeyword = StringUtils.normalizeKeyword(keyword);
+    Page<Follow> follows = normalizedKeyword != null
         ? followRepository.findByFolloweeAndFollower_NameContainingIgnoreCase(
-        user, keyword.trim(), followPageable)
+        user, normalizedKeyword, followPageable)
         : followRepository.findByFollowee(user, followPageable);
     return toResponsePage(follows, Follow::getFollower, viewerPublicUserId);
   }
@@ -90,9 +91,10 @@ public class FollowService {
       String keyword, Pageable pageable) {
     User user = userEntityFinder.findUserEntity(publicUserId);
     Pageable followPageable = toFollowPageable(pageable);
-    Page<Follow> follows = StringUtils.hasText(keyword)
+    String normalizedKeyword = StringUtils.normalizeKeyword(keyword);
+    Page<Follow> follows = normalizedKeyword != null
         ? followRepository.findByFollowerAndFollowee_NameContainingIgnoreCase(
-        user, keyword.trim(), followPageable)
+        user, normalizedKeyword, followPageable)
         : followRepository.findByFollower(user, followPageable);
     return toResponsePage(follows, Follow::getFollowee, viewerPublicUserId);
   }

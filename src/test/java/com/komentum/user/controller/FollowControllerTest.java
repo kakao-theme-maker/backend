@@ -226,6 +226,26 @@ class FollowControllerTest {
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"followers", "following"})
+  @DisplayName("이름 검색어 앞뒤의 전각 공백은 제거하고, 전각 공백뿐이면 전체 목록을 반환한다")
+  void findFollowList_ideographicSpaceKeyword_isStripped(String type) throws Exception {
+    User target = userScenarioResult.users().get(0);
+    User matched = rename(userScenarioResult.users().get(1), "김민수");
+    connect(target, matched, type);
+    connect(target, rename(userScenarioResult.users().get(2), "이영희"), type);
+
+    for (String keyword : new String[]{"민수", "\u3000민수\u3000"}) {
+      findList(target, target.getPublicUserId(), type, "", keyword)
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.totalElements").value(1))
+          .andExpect(jsonPath("$.content[0].publicUserId").value(matched.getPublicUserId()));
+    }
+    findList(target, target.getPublicUserId(), type, "", "\u3000")
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.totalElements").value(2));
+  }
+
   private User rename(User user, String name) {
     user.setName(name);
     return userRepository.save(user);
