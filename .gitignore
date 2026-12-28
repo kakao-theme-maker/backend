@@ -51,6 +51,7 @@ gradle-app.setting
 
 # Docker
 .env
+docker/backend.env
 key.jks
 docker/docker_redis/
 

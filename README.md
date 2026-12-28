@@ -112,6 +112,7 @@ Gradle 빌드와 실행 과정은 다음 설정 파일을 `src/main/resources` �
 
 ```text
 backend_config/dev/monolithic/application.yml
+backend_config/dev/monolithic/application-{dev,prod}.yml
 backend_config/dev/monolithic/application-test.yml
 ```
 
@@ -141,10 +142,22 @@ file:
 
 Kakao OAuth, AWS S3, CloudFront, allowed origin, token 만료 시간은 환경별 설정 파일이나 환경 변수로 관리합니다. 실제 secret 값은 저장소에 커밋하지 않습니다.
 
+다음 민감값은 설정 파일에서 환경 변수로 참조하므로 배포 서버에 지정해야 합니다. 저장소 루트에서 `dev` 프로필로 직접 실행할 때는 로컬용 기본값을 사용하므로 지정하지 않아도 됩니다. 직접 만든 이미지를 Docker로 실행할 때는 이 기본값이 이미지에 없으므로 지정해야 합니다. S3 키는 `file.storage`가 `s3`일 때만 필요합니다.
+
+```text
+KAKAO_CLIENT_ID
+KAKAO_CLIENT_SECRET
+JWT_SECRET
+AWS_S3_ACCESS_KEY
+AWS_S3_SECRET_KEY
+TEST_USER_PASSWORD
+SPRING_DATASOURCE_PASSWORD
+```
+
 ### 실행 명령
 
 ```bash
-./gradlew bootRun
+./gradlew bootRun --args='--spring.profiles.active=dev'
 ```
 
 기본 서버 포트는 `8080`입니다.
@@ -179,7 +192,19 @@ MYSQL_DATABASE=theme_database
 MYSQL_ROOT_HOST=%
 ```
 
-Docker 이미지 빌드 시 Gradle이 `backend_config`의 설정 파일을 복사하므로, 배포 환경에서는 설정 파일과 secret 관리 방식을 먼저 확정해야 합니다.
+배포 이미지는 테스트가 통과한 JAR를 사용합니다. 환경 설정은 JAR에 포함되며, 민감값은 서버의 `backend.env` 환경 변수로, 서명 키는 서버 파일로 제공합니다.
+
+### 이미지 직접 빌드
+
+개발·운영 배포는 CI가 만든 이미지를 사용합니다. 로컬에서 이미지를 직접 만들 때는 저장소 루트에서 실행합니다.
+
+```bash
+./gradlew bootJar && docker build -t kakao-theme-maker:local .
+```
+
+Dockerfile은 미리 만든 JAR를 복사하므로, 소스나 설정을 바꾸면 두 명령을 함께 다시 실행해야 합니다. x86용은 `docker build`에 `--platform linux/amd64`를, ARM64용은 `--platform linux/arm64`를 붙입니다.
+
+`image_builder.sh`는 이미지를 Docker Hub에 바로 푸시하므로 로컬 확인용으로 사용하지 않습니다.
 
 ## 테스트
 
@@ -189,7 +214,7 @@ Docker 이미지 빌드 시 Gradle이 `backend_config`의 설정 파일을 복�
 ./gradlew test
 ```
 
-테스트는 JUnit 5 기반이며 H2와 Embedded Redis를 사용합니다. Gradle의 `copyTestConfig` task가 `backend_config/dev/monolithic/application-test.yml`을 `src/test/resources`로 복사하므로, 해당 설정 파일이 없으면 테스트가 시작 전에 실패할 수 있습니다.
+테스트는 H2와 Embedded Redis를 사용합니다. Gradle의 `copyConfig`와 `copyTestConfig` task가 `backend_config/dev/monolithic`의 `application.yml`, `application-test.yml`, 테스트용 `release.jks`를 복사하므로 `backend_config` 서브모듈이 필요하며, 환경 변수는 지정하지 않아도 됩니다. Flyway 검증과 Android 통합 테스트에는 Docker가 필요합니다.
 
 테스트 작성 시 권장 기준은 다음과 같습니다.
 
