@@ -2,10 +2,12 @@ package com.komentum.post.mapper;
 
 import com.komentum.global.utils.DateUtils;
 import com.komentum.designcomponent.domain.ComponentType;
+import com.komentum.designcomponent.domain.DesignComponent;
 import com.komentum.designcomponent.enums.TypeCode;
 import com.komentum.post.domain.DesignBoard;
 import com.komentum.post.domain.Tag;
 import com.komentum.post.dto.BoardComponentTypeDto;
+import com.komentum.post.dto.DesignBoardDto.DesignBoardAssetDto;
 import com.komentum.post.dto.DesignBoardDto.DesignBoardDetailDto;
 import com.komentum.post.dto.DesignBoardDto.DesignBoardPreviewDto;
 import com.komentum.post.dto.DesignBoardDto.DesignComponentMappingDto;
@@ -60,23 +62,43 @@ public class DesignBoardMapperSupport {
   }
 
   /**
-   * 활성 연결의 미리보기 조회 결과에 노출 정책을 적용한 대표 이미지와 타입을 결합한다.
-   * 대표 이미지 선택과 타입 필터링은 호출 측에서 완료한 값을 사용한다.
+   * 에셋마다 이미지 URL과 타입 코드 목록을 하나로 묶어 반환한다. 입력 순서를 유지한다.
+   */
+  private List<DesignBoardAssetDto> toAssetDtos(List<DesignBoard> designBoards,
+      BoardManagementHelper helper) {
+    Map<Integer, DesignBoardAssetDto> assets = new LinkedHashMap<>();
+    for (DesignBoard designBoard : designBoards) {
+      DesignComponent component = designBoard.getDesignComponent();
+      assets.computeIfAbsent(component.getDesignComponentId(), id -> new DesignBoardAssetDto(id,
+              helper.findPreviewImageUrl(component.getFileName()), new ArrayList<>()))
+          .getTypeCodes().add(designBoard.getComponentType().getTypeCode());
+    }
+    return List.copyOf(assets.values());
+  }
+
+  /**
+   * 게시글 정보에 타입 목록과 선택한 대분류의 에셋 목록을 합쳐 목록 응답을 만든다.
+   * 첫 번째 에셋의 이미지를 대표 이미지(previewImageUrl)로 쓴다.
+   *
+   * @param componentTypes 대분류와 관계없이 모든 활성 에셋의 타입
+   * @param groupBoards 선택한 대분류의 활성 에셋 연결 (에셋 ID 순서)
    */
   public DesignBoardPreviewDto toDesignBoardPreviewDto(
       DesignBoardQuery.Preview preview,
       BoardManagementHelper helper,
       List<BoardComponentTypeDto> componentTypes,
-      String previewImageName
+      List<DesignBoard> groupBoards
   ) {
+    List<DesignBoardAssetDto> groupAssets = toAssetDtos(groupBoards, helper);
     return DesignBoardPreviewDto.builder()
         .postId(preview.getPostId())
         .title(preview.getTitle())
-        .previewImageUrl(helper.findPreviewImageUrl(previewImageName))
+        .previewImageUrl(groupAssets.isEmpty() ? null : groupAssets.get(0).getImageUrl())
         .userEmail(preview.getUserEmail())
         .createdAt(DateUtils.convertToDateString(preview.getCreatedAt()))
         .prefers(preview.getPrefers())
         .componentTypes(componentTypes)
+        .groupAssets(groupAssets)
         .build();
   }
 

@@ -14,7 +14,6 @@ public class DesignBoardQuery {
     private Long postId;
     private String title;
     private String content;
-    private String postPreviewImageName;
     private String userEmail;
     private String userName;
     private LocalDateTime createdAt;
@@ -31,7 +30,6 @@ public class DesignBoardQuery {
         Long postId,
         String title,
         String content,
-        String postPreviewImageName,
         String userEmail,
         String userName,
         LocalDateTime createdAt,
@@ -45,7 +43,6 @@ public class DesignBoardQuery {
       this.postId = postId;
       this.title = title;
       this.content = content;
-      this.postPreviewImageName = postPreviewImageName;
       this.userEmail = userEmail;
       this.userName = userName;
       this.createdAt = createdAt;
@@ -64,17 +61,15 @@ public class DesignBoardQuery {
 
     private final Long postId;
     private final String title;
-    private final String previewImageName;
     private final String userEmail;
     private final LocalDateTime createdAt;
     private final Long prefers;
 
     @QueryProjection
-    public Preview(Long postId, String title, String previewImageName,
-        String userEmail, LocalDateTime createdAt, Long prefers) {
+    public Preview(Long postId, String title, String userEmail, LocalDateTime createdAt,
+        Long prefers) {
       this.postId = postId;
       this.title = title;
-      this.previewImageName = previewImageName;
       this.userEmail = userEmail;
       this.createdAt = createdAt;
       this.prefers = prefers;

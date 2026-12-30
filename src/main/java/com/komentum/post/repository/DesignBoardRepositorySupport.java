@@ -11,6 +11,7 @@ import com.komentum.post.repository.predicate.PostPredicate;
 import com.komentum.post.service.condition.PostSearchCondition;
 import com.komentum.post.service.enums.PostSortType;
 import com.komentum.designcomponent.domain.QDesignComponent;
+import com.komentum.designcomponent.enums.TypeCodeGroup;
 import com.komentum.user.domain.QUser;
 import com.komentum.user.domain.User;
 import com.querydsl.core.types.OrderSpecifier;
@@ -33,9 +34,10 @@ public class DesignBoardRepositorySupport {
 
   /**
    * 활성 에셋 연결만 대상으로 게시글 상세·사용자 반응 정보를 조회하는 공통 쿼리를 구성한다.
-   * 활성 에셋이 없는 게시글은 집계와 페이징 전에 제외한다.
+   * 선택한 대분류(null이면 전체)에 활성 에셋이 없는 게시글은 집계와 페이징 전에 제외한다.
    */
-  private JPAQuery<DesignBoardQuery.Detail> getDesignBoardDetailBaseQuery(User client) {
+  private JPAQuery<DesignBoardQuery.Detail> getDesignBoardDetailBaseQuery(
+      TypeCodeGroup typeCodeGroup, User client) {
     QPost post = QPost.post;
     QDesignBoard designBoard = QDesignBoard.designBoard;
     QUser user = QUser.user;
@@ -48,7 +50,6 @@ public class DesignBoardRepositorySupport {
                 post.postId,
                 post.title,
                 post.content,
-                post.previewImageName,
                 user.userEmail,
                 user.name,
                 post.createdAt,
@@ -65,16 +66,22 @@ public class DesignBoardRepositorySupport {
         .join(designBoard.designComponent, designComponent)
         .join(designBoard.post, post)
         .join(post.user, user)
-        .where(designComponent.isActive.isTrue());
+        .where(
+            designComponent.isActive.isTrue(),
+            PostPredicate.typeCodeGroupEq(designBoard, typeCodeGroup)
+        );
   }
 
   /**
    * 활성 에셋이 남은 게시글을 연결 수와 무관하게 한 건으로 집계한다.
-   * 게시글이 없거나 모든 에셋이 비활성이면 null을 반환한다.
+   * 게시글이 없거나 선택한 대분류에 활성 에셋이 없으면 null을 반환한다.
+   *
+   * @param typeCodeGroup 조회할 대분류 (null이면 전체 대분류)
    */
-  public DesignBoardQuery.Detail findDetailByPostId(Long postId, User client) {
+  public DesignBoardQuery.Detail findDetailByPostId(Long postId, TypeCodeGroup typeCodeGroup,
+      User client) {
     QPost post = QPost.post;
-    return getDesignBoardDetailBaseQuery(client)
+    return getDesignBoardDetailBaseQuery(typeCodeGroup, client)
         .where(post.postId.eq(postId))
         .groupBy(post.postId)
         .fetchOne();
@@ -83,6 +90,7 @@ public class DesignBoardRepositorySupport {
   /**
    * 활성 에셋이 있는 게시글을 게시글 ID로 묶은 뒤 상세 목록을 페이징한다.
    * 한 게시글의 활성 에셋·타입 연결 수가 페이지 행 수를 늘리지 않는다.
+   * 대분류 조건이 있으면 그 대분류의 활성 에셋이 있는 게시글만 대상으로 한다.
    */
   public List<DesignBoardQuery.Detail> findDesignBoardDetails(
       Pageable pageable,
@@ -94,7 +102,7 @@ public class DesignBoardRepositorySupport {
     BooleanExpression searchMatched = createSearchMatched(post, condition);
     OrderSpecifier<?>[] orderSpecifiers = PostOrder.create(condition, sortTypes, post, null,
         searchMatched);
-    return getDesignBoardDetailBaseQuery(client)
+    return getDesignBoardDetailBaseQuery(condition.getTypeCodeGroup(), client)
         .where(
             PostPredicate.userPublicIdEq(post, condition.getAuthorPublicId())
         )
@@ -126,6 +134,7 @@ public class DesignBoardRepositorySupport {
   /**
    * 활성 에셋이 있는 디자인 게시글 요약을 게시글 단위로 묶어 페이지 조회한다.
    * 복수 에셋·타입 매핑에도 게시글을 한 번만 반환하고 좋아요 수를 중복 집계하지 않는다.
+   * 대분류 조건이 있으면 그 대분류의 활성 에셋이 있는 게시글만 대상으로 한다.
    * 검색어와 타입 조건은 일치하는 게시글을 우선 정렬하는 데 사용한다.
    */
   public List<DesignBoardQuery.Preview> findPreviewList(Pageable pageable,
@@ -143,7 +152,6 @@ public class DesignBoardRepositorySupport {
             new QDesignBoardQuery_Preview(
                 post.postId,
                 post.title,
-                post.previewImageName,
                 user.userEmail,
                 post.createdAt,
                 preferCount
@@ -156,12 +164,12 @@ public class DesignBoardRepositorySupport {
         .leftJoin(prefer).on(prefer.post.eq(post))
         .where(
             designComponent.isActive.isTrue(),
+            PostPredicate.typeCodeGroupEq(designBoard, condition.getTypeCodeGroup()),
             PostPredicate.userPublicIdEq(post, condition.getAuthorPublicId())
         )
         .groupBy(
             post.postId,
             post.title,
-            post.previewImageName,
             user.userEmail,
             post.createdAt
         )

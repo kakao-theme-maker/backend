@@ -59,7 +59,9 @@ public class DesignBoardDto {
     @Schema(description = "게시글 생성일", example = "YYYY-mm-dd")
     private String createdAt;
 
-    @Schema(description = "게시글 대표 이미지 URL", example = "https://sample.com")
+    @Schema(description = "이미지 URL 목록. 첫 번째는 대표 이미지이고 그 뒤는 모든 활성 에셋의 이미지. "
+        + "대표 이미지는 조회 시 선택한 대분류의 것, 생성·수정 시 게시글 전체의 것",
+        example = "https://sample.com")
     private List<String> previewImageUrl;
 
     @Schema(description = "게시글 좋아요 수")
@@ -103,7 +105,7 @@ public class DesignBoardDto {
     @Schema(description = "게시글 제목")
     private String title;
 
-    @Schema(description = "게시글 대표 이미지 URL", example = "https://sample.com")
+    @Schema(description = "groupAssets의 첫 번째 이미지 URL", example = "https://sample.com")
     private String previewImageUrl;
 
     @Schema(description = "게시글 작성자 이메일")
@@ -117,6 +119,26 @@ public class DesignBoardDto {
 
     @Schema(description = "게시글에 연결된 component type 목록")
     private List<BoardComponentTypeDto> componentTypes;
+
+    @Schema(description = "선택한 대분류의 활성 에셋 목록 (에셋 ID 순서)")
+    private List<DesignBoardAssetDto> groupAssets;
+  }
+
+  @Data
+  @Builder
+  @NoArgsConstructor
+  @AllArgsConstructor
+  @Schema(description = "썸네일에 배치할 디자인 에셋")
+  public static class DesignBoardAssetDto {
+
+    @Schema(description = "디자인 에셋 ID")
+    private Integer designComponentId;
+
+    @Schema(description = "디자인 에셋 이미지 URL")
+    private String imageUrl;
+
+    @Schema(description = "이 에셋이 쓰인 타입 코드 중 선택한 대분류에 속한 것")
+    private List<TypeCode> typeCodes;
   }
 
   @Data
