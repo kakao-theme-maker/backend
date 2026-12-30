@@ -86,7 +86,7 @@ class DesignBoardRepositorySupportTest {
     assertThat(secondPage).extracting(DesignBoardQuery.Preview::getPostId)
         .containsExactly(oldest.getPostId());
     assertThat(firstPage.get(0).getPrefers()).isEqualTo(2);
-    assertThat(repository.findDetailByPostId(newest.getPostId(), null).getPrefers())
+    assertThat(repository.findDetailByPostId(newest.getPostId(), null, null).getPrefers())
         .isEqualTo(2);
     assertThat(repository.findDesignBoardDetails(PageRequest.of(0, 2), null,
         new PostSearchCondition(), List.of(PostSortType.CREATED_DESC)))
