@@ -3,6 +3,7 @@ package com.komentum.designcomponent.enums;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 import java.util.Arrays;
+import java.util.List;
 import lombok.Getter;
 
 @Getter
@@ -130,5 +131,14 @@ public enum TypeCode {
         .findFirst()
         .orElseThrow(
             () -> new IllegalArgumentException("Unsupported type code : " + typeCodeString));
+  }
+
+  /**
+   * 대분류에 속한 타입 코드를 모두 반환한다.
+   */
+  public static List<TypeCode> ofGroup(TypeCodeGroup typeCodeGroup) {
+    return Arrays.stream(values())
+        .filter(typeCode -> typeCode.typeCodeGroup == typeCodeGroup)
+        .toList();
   }
 }
