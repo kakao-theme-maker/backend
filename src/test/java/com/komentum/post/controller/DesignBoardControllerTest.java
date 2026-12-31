@@ -354,15 +354,14 @@ public class DesignBoardControllerTest {
   }
 
   /**
-   * 지정한 사용자 인증으로 선택한 대분류의 디자인 게시글 상세를 조회한다.
+   * 지정한 사용자 인증으로 디자인 게시글 상세를 조회한다.
    */
-  private DesignBoardDetailDto requestDesignBoardDetail(Long postId, TypeCodeGroup typeCodeGroup,
-      User client) throws Exception {
+  private DesignBoardDetailDto requestDesignBoardDetail(Long postId, User client) throws Exception {
     return mockMvcUtils.doAuthRequest(
         MockMvcRequestDto.<Void, DesignBoardDetailDto>builder()
             .mockMvc(mockMvc)
             .httpMethod(HttpMethod.GET)
-            .path("/api/design-boards/" + postId + "?typeCodeGroup=" + typeCodeGroup.name())
+            .path("/api/design-boards/" + postId)
             .clientDto(TestClientDto.fromEntity(client))
             .responseType(new TypeReference<>() {
             })
@@ -370,7 +369,7 @@ public class DesignBoardControllerTest {
   }
 
   @Test
-  @DisplayName("일부 에셋을 삭제하면 게시글 단건·목록은 활성 에셋만 표시하고 선택한 대분류에서 대표 이미지를 고른다")
+  @DisplayName("일부 에셋을 삭제하면 단건과 목록은 활성 에셋만 표시하고 조회 방식에 따라 대표 이미지를 고른다")
   void partiallyInactiveDesignPost_onlyExposesActiveAssets() throws Exception {
     Post targetPost = postResult.posts().get(0);
     List<DesignComponent> components = designComponentResult.designComponents().stream()
@@ -410,16 +409,17 @@ public class DesignBoardControllerTest {
           .containsExactlyInAnyOrderElementsOf(activeTypes);
     });
 
-    DesignBoardDetailDto detail = requestDesignBoardDetail(targetPost.getPostId(),
-        TypeCodeGroup.TABBAR_BACKGROUND, targetPost.getUser());
+    DesignBoardDetailDto detail = requestDesignBoardDetail(targetPost.getPostId(), targetPost.getUser());
     DesignBoardDetailDto listedDetail = requestDesignBoardDetails(params,
         targetPost.getUser()).stream()
         .filter(dto -> dto.getPostId().equals(targetPost.getPostId()))
         .findFirst().orElseThrow();
+    assertThat(detail.getPreviewImageUrl()).hasSize(3).first()
+        .isEqualTo("http://mocked-url/" + components.get(1).getFileName());
+    assertThat(listedDetail.getPreviewImageUrl()).hasSize(3).first().isEqualTo(activePreviewUrl);
     for (DesignBoardDetailDto dto : List.of(detail, listedDetail)) {
       assertThat(dto.getDesignComponentMappings()).extracting(DesignComponentMappingDto::getDesignComponentId)
           .containsExactlyInAnyOrderElementsOf(activeIds);
-      assertThat(dto.getPreviewImageUrl()).hasSize(3).first().isEqualTo(activePreviewUrl);
       assertThat(dto.getPreviewImageUrl()).contains("http://mocked-url/" + components.get(1).getFileName())
           .doesNotContain("http://mocked-url/" + components.get(0).getFileName(),
               "http://mocked-url/partial-composite.png");
@@ -433,20 +433,29 @@ public class DesignBoardControllerTest {
     assertThat(requestDesignBoardDetails(inactiveGroupParams, targetPost.getUser())).isEmpty();
     mockMvc.perform(get("/api/design-boards/{postId}", targetPost.getPostId())
             .param("typeCodeGroup", TypeCodeGroup.COMMON_THEME_ICON.name()))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.previewImageUrl[0]")
+            .value("http://mocked-url/" + components.get(1).getFileName()));
     assertThat(designBoardRepository.findByPost_PostId(targetPost.getPostId())).hasSize(3);
     assertThat(designComponentRepository.findById(components.get(0).getDesignComponentId()))
         .get().extracting(DesignComponent::getIsActive).isEqualTo(false);
   }
 
+  @Test
+  @DisplayName("대분류를 생략하면 목록과 상세 목록 조회는 400을 반환한다")
+  void findDesignBoardLists_withoutTypeCodeGroup_returnsBadRequest() throws Exception {
+    for (String path : List.of("/api/design-boards", "/api/design-boards/details")) {
+      mockMvc.perform(get(path)).andExpect(status().isBadRequest());
+    }
+  }
+
   @ParameterizedTest(name = "[{0}]")
-  @ValueSource(strings = {"", "typeCodeGroup=", "typeCodeGroup=%20",
+  @ValueSource(strings = {"typeCodeGroup=", "typeCodeGroup=%20",
       "typeCodeGroup=TABBAR_ICON&typeCodeGroup=TABBAR_BACKGROUND"})
-  @DisplayName("대분류가 없거나 비었거나 2개 이상이면 목록·상세 목록·단건 조회는 400을 반환한다")
+  @DisplayName("대분류가 비었거나 2개 이상이면 목록과 상세 목록은 400을 반환한다")
   void findDesignBoards_withoutSingleTypeCodeGroup_returnsBadRequest(String query)
       throws Exception {
-    for (String path : List.of("/api/design-boards", "/api/design-boards/details",
-        "/api/design-boards/" + postResult.posts().get(0).getPostId())) {
+    for (String path : List.of("/api/design-boards", "/api/design-boards/details")) {
       mockMvc.perform(get(URI.create(path + "?" + query)))
           .andExpect(status().isBadRequest());
     }
@@ -528,8 +537,7 @@ public class DesignBoardControllerTest {
     List<Long> hiddenPostIds = postResult.posts().stream()
         .filter(post -> post.getUser().getUserId().equals(targetPost.getUser().getUserId()))
         .map(Post::getPostId).toList();
-    mockMvc.perform(get("/api/design-boards/{postId}", targetPost.getPostId())
-            .param("typeCodeGroup", defaultTypeCodeGroup().name()))
+    mockMvc.perform(get("/api/design-boards/{postId}", targetPost.getPostId()))
         .andExpect(status().isNotFound());
     assertThat(requestDesignBoardPreviews(pagingParams(0, 100), targetPost.getUser()))
         .extracting(DesignBoardPreviewDto::getPostId)
@@ -599,8 +607,7 @@ public class DesignBoardControllerTest {
         .extracting(board -> board.getDesignComponent().getDesignComponentId())
         .containsExactlyInAnyOrderElementsOf(originalIds);
     assertThat(designBoardRepository.count()).isEqualTo(boardCount);
-    assertThat(requestDesignBoardDetail(targetPost.getPostId(), defaultTypeCodeGroup(),
-        targetPost.getUser()).getTags()).isEmpty();
+    assertThat(requestDesignBoardDetail(targetPost.getPostId(), targetPost.getUser()).getTags()).isEmpty();
   }
 
   @Test
@@ -673,8 +680,7 @@ public class DesignBoardControllerTest {
   @Test
   @DisplayName("존재하지 않는 디자인 게시글 단건 조회는 404를 반환한다")
   void findDesignBoard_missingPostReturnsNotFound() throws Exception {
-    mockMvc.perform(get("/api/design-boards/{postId}", Long.MAX_VALUE)
-            .param("typeCodeGroup", defaultTypeCodeGroup().name()))
+    mockMvc.perform(get("/api/design-boards/{postId}", Long.MAX_VALUE))
         .andExpect(status().isNotFound());
   }
 
@@ -777,8 +783,7 @@ public class DesignBoardControllerTest {
     User client = userResult.getFirstUser();
     // when
     ResultActions result = mockMvc.perform(mockMvcUtils.addAuthentication(
-            get(requestPath).param("typeCodeGroup", defaultTypeCodeGroup().name()),
-            TestClientDto.fromEntity(client)))
+            get(requestPath), TestClientDto.fromEntity(client)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.designComponentId").doesNotHaveJsonPath())
         .andExpect(jsonPath("$.designComponentMappings[*].designComponentId")
@@ -798,8 +803,7 @@ public class DesignBoardControllerTest {
     // given
     Post targetPost = postResult.designBoards().get(0).getPost();
     // when
-    ResultActions result = mockMvc.perform(get("/api/design-boards/{postId}", targetPost.getPostId())
-            .param("typeCodeGroup", defaultTypeCodeGroup().name()))
+    ResultActions result = mockMvc.perform(get("/api/design-boards/{postId}", targetPost.getPostId()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.liked").exists())
         .andExpect(jsonPath("$.liked").value(false))
@@ -836,15 +840,13 @@ public class DesignBoardControllerTest {
     followRepository.saveAndFlush(new Follow(followingClient, author));
     // when & then
     mockMvc.perform(mockMvcUtils.addAuthentication(
-            get("/api/design-boards/{postId}", targetDesignBoard.getPost().getPostId())
-                .param("typeCodeGroup", defaultTypeCodeGroup().name()),
+            get("/api/design-boards/{postId}", targetDesignBoard.getPost().getPostId()),
             TestClientDto.fromEntity(followingClient)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.following").exists())
         .andExpect(jsonPath("$.following").value(true));
     mockMvc.perform(mockMvcUtils.addAuthentication(
-            get("/api/design-boards/{postId}", targetDesignBoard.getPost().getPostId())
-                .param("typeCodeGroup", defaultTypeCodeGroup().name()),
+            get("/api/design-boards/{postId}", targetDesignBoard.getPost().getPostId()),
             TestClientDto.fromEntity(nonFollowingClient)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.following").exists())
@@ -1496,8 +1498,7 @@ public class DesignBoardControllerTest {
   void findDesignBoardDetail_withQueryString_isPermittedForAnonymous() throws Exception {
     Long postId = postResult.posts().get(0).getPostId();
 
-    mockMvc.perform(get("/api/design-boards/{postId}?typeCodeGroup={typeCodeGroup}", postId,
-            defaultTypeCodeGroup()))
+    mockMvc.perform(get("/api/design-boards/{postId}?foo={foo}", postId, "bar"))
         .andExpect(status().isOk());
   }
 
