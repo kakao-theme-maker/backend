@@ -94,34 +94,25 @@ public class DesignBoardController {
 
   /**
    * 활성 에셋의 이미지·타입만 포함한 디자인 게시글 상세 응답을 반환한다.
-   * 게시글이 없거나 선택한 대분류에 활성 에셋이 없으면 404로 처리한다.
+   * 게시글이 없거나 모든 에셋이 비활성이면 404로 처리한다.
    *
    * @param userDetails 인증된 사용자 정보 (비인증 요청은 null)
    */
   @GetMapping("/{postId}")
   @Operation(
       summary = "인증 여부와 관계없이 ID=postId인 특정 디자인 에셋 게시글을 조회한다",
-      description = """
-          previewImageUrl의 첫 번째 값은 선택한 대분류에서 ID가 가장 작은 활성 에셋의 이미지입니다. 목록 조회(/api/design-boards)의 previewImageUrl과 같습니다.
-          그 뒤에는 대분류와 관계없이 모든 활성 에셋의 이미지가 이어집니다. 첫 번째 이미지의 에셋도 다시 포함합니다.
-          componentTypes와 designComponentMappings에도 대분류와 관계없이 모든 활성 에셋의 정보를 담습니다.
-          """)
+      description = "비활성 에셋의 이미지·타입은 제외하며, 일부만 비활성인 경우 대표 이미지는 ID가 가장 작은 활성 에셋의 이미지로 대체합니다. "
+          + "게시글이 없거나 활성 에셋이 하나도 없으면 404를 반환합니다.")
   @ApiResponses({
       @ApiResponse(responseCode = "200", description = "디자인 게시글 조회 성공"),
-      @ApiResponse(responseCode = "400",
-          description = "typeCodeGroup이 없거나 2개 이상이거나, 지원하지 않는 값을 요청한 경우"),
-      @ApiResponse(responseCode = "404", description = "게시글이 없거나 선택한 대분류에 활성 에셋이 없는 경우")
+      @ApiResponse(responseCode = "404", description = "게시글이 없거나 활성 에셋이 하나도 없는 경우")
   })
   public ResponseEntity<DesignBoardDetailDto> findDesignBoardDetail(
       @PathVariable Long postId,
-      @Parameter(description = "조회할 대분류 (정확히 1개)", required = true,
-          schema = @Schema(implementation = TypeCodeGroup.class))
-      @RequestParam(value = "typeCodeGroup", required = false) List<TypeCodeGroup> typeCodeGroups,
       @AuthenticationPrincipal CustomUserDetails userDetails
   ) {
     return ResponseEntity.ok(
         designBoardManagementFacade.findBoardDetail(postId,
-            requireSingleTypeCodeGroup(typeCodeGroups),
             userDetails == null ? null : userDetails.getPublicUserId()));
   }
 
@@ -172,7 +163,7 @@ public class DesignBoardController {
       description = """
           typeCodeGroup으로 고른 대분류의 활성 에셋이 있는 게시글만 조회합니다.
           previewImageUrl의 첫 번째 값은 선택한 대분류에서 ID가 가장 작은 활성 에셋의 이미지입니다. 목록 조회(/api/design-boards)의 previewImageUrl과 같습니다.
-          그 뒤에는 대분류와 관계없이 모든 활성 에셋의 이미지가 이어집니다. 첫 번째 이미지의 에셋도 다시 포함합니다.
+          그 뒤에는 대분류와 관계없이 모든 활성 에셋의 이미지가 이어집니다. 대표 이미지로 사용된 에셋도 포함합니다.
           componentTypes와 designComponentMappings에도 대분류와 관계없이 모든 활성 에셋의 정보를 담습니다.
 
           [동작 방식]

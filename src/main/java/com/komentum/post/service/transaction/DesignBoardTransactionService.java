@@ -1,7 +1,6 @@
 package com.komentum.post.service.transaction;
 
 import com.komentum.designcomponent.domain.DesignComponent;
-import com.komentum.designcomponent.enums.TypeCodeGroup;
 import com.komentum.global.exception.ResourceNotFoundException;
 import com.komentum.post.domain.DesignBoard;
 import com.komentum.post.domain.Post;
@@ -50,32 +49,28 @@ public class DesignBoardTransactionService {
   /**
    * 활성 에셋이 남은 디자인 게시글의 상세 응답을 이미지·타입·태그와 함께 조립한다.
    *
-   * @param typeCodeGroup 조회할 대분류. 생성·수정 응답은 null을 넘기며, 이때는 게시글 전체 대표 이미지를 쓴다
    * @param userIdentifier 사용자 식별자 (비인증 요청은 null)
-   * @throws ResourceNotFoundException 게시글 연결이 없거나, 활성 에셋이 하나도 없거나,
-   *     선택한 대분류에 활성 에셋이 없는 경우
+   * @throws ResourceNotFoundException 게시글 연결이 없거나 활성 에셋이 하나도 없는 경우
    */
   @Transactional(readOnly = true)
-  public DesignBoardDetailDto findDesignBoardDetail(Long postId, TypeCodeGroup typeCodeGroup,
-      String userIdentifier) {
+  public DesignBoardDetailDto findDesignBoardDetail(Long postId, String userIdentifier) {
     if (!designBoardRepository.existsByPost_PostId(postId)) {
       throw new ResourceNotFoundException("Design board not found with post id: " + postId);
     }
     User client = userIdentifier == null ? null : userEntityFinder.findUserEntity(userIdentifier);
     DesignBoardQuery.Detail detail = designBoardRepositorySupport
-        .findDetailByPostId(postId, typeCodeGroup, client);
-    // 게시글이 있어도 선택한 대분류(null이면 전체)에 활성 에셋이 없으면 조회되지 않는다.
+        .findDetailByPostId(postId, client);
+    // 상세 쿼리는 활성 에셋만 대상으로 하므로 기존 연결이 있어도 모두 비활성이면 조회되지 않는다.
     if (detail == null) {
       throw new ResourceNotFoundException("Design board not found with post id: " + postId);
     }
     List<Tag> tags = tagService.findAllByPostId(postId);
-    // 비활성 에셋이 섞여 있으면 게시글 전체 대표 이미지를 활성 에셋의 이미지로 바꿔야 하므로, 비활성 에셋도 함께 조회한다.
+    // 대표 이미지 대체 여부는 비활성을 포함한 전체 연결로 판단하고 에셋 이미지는 활성만 노출한다.
+    Post targetPost = postService.getPostByPostId(postId);
     List<DesignBoard> designBoards = designBoardService.findWithDesignComponentsByPostId(postId);
-    String previewImageName = typeCodeGroup == null
-        ? designBoardService.resolveVisiblePreviewImageName(
-            postService.getPostByPostId(postId).getPreviewImageName(), designBoards)
-        : designBoardService.resolveGroupPreviewImageName(typeCodeGroup, designBoards);
-    String previewImageUrl = helper.findPreviewImageUrl(previewImageName);
+    String previewImageUrl =
+        helper.findPreviewImageUrl(designBoardService.resolveVisiblePreviewImageName(
+            targetPost.getPreviewImageName(), designBoards));
     List<String> designImageUrls = designBoards.stream()
         .filter(board -> Boolean.TRUE.equals(board.getDesignComponent().getIsActive()))
         .map(DesignBoard::getDesignComponent)

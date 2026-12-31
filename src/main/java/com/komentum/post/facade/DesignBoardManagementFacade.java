@@ -85,15 +85,12 @@ public class DesignBoardManagementFacade {
   /**
    * 게시글 ID 기반으로 디자인 에셋 게시글 상세 조회
    * @param postId 게시글 ID
-   * @param typeCodeGroup 조회와 대표 이미지 선택에 쓰는 대분류. 이 대분류에 활성 에셋이 없으면 404로 처리한다
    * @param userIdentifier 사용자 식별자 (비인증 요청은 null)
    * @return 특정 post id를 갖는 디자인 에셋 게시글 상세 정보
    * */
   @Transactional(readOnly = true)
-  public DesignBoardDetailDto findBoardDetail(Long postId, TypeCodeGroup typeCodeGroup,
-      String userIdentifier) {
-    return designBoardTransactionService.findDesignBoardDetail(postId, typeCodeGroup,
-        userIdentifier);
+  public DesignBoardDetailDto findBoardDetail(Long postId, String userIdentifier) {
+    return designBoardTransactionService.findDesignBoardDetail(postId, userIdentifier);
   }
 
   /**
@@ -296,8 +293,7 @@ public class DesignBoardManagementFacade {
           author,
           previewImageName
       );
-      return designBoardTransactionService.findDesignBoardDetail(savedPost.getPostId(), null,
-          authorId);
+      return designBoardTransactionService.findDesignBoardDetail(savedPost.getPostId(), authorId);
     } catch (Exception e) {
       boardManagementHelper.deleteFileSilently(previewImageName, "디자인 게시글 생성 실패로 인한 저장된 파일 롤백");
       log.error(e.getMessage(), e);
@@ -375,7 +371,7 @@ public class DesignBoardManagementFacade {
       throw e;
     }
     // 응답값 반환
-    return designBoardTransactionService.findDesignBoardDetail(postId, null, userIdentifier);
+    return designBoardTransactionService.findDesignBoardDetail(postId, userIdentifier);
   }
 
   /**
