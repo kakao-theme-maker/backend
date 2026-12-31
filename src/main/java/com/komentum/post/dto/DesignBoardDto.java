@@ -60,7 +60,7 @@ public class DesignBoardDto {
     private String createdAt;
 
     @Schema(description = "이미지 URL 목록. 첫 번째는 대표 이미지이고 그 뒤는 모든 활성 에셋의 이미지. "
-        + "대표 이미지는 조회 시 선택한 대분류의 것, 생성·수정 시 게시글 전체의 것",
+        + "상세 목록은 선택한 대분류의 대표 이미지, 단건 조회와 생성·수정은 게시글 전체 대표 이미지",
         example = "https://sample.com")
     private List<String> previewImageUrl;
 
