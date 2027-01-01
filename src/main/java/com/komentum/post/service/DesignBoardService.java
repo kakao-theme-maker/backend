@@ -50,20 +50,10 @@ public class DesignBoardService {
   }
 
   @Transactional(readOnly = true)
-  public List<DesignBoardQuery.Preview> findPreviewList(Pageable pageable) {
-    return findPreviewList(pageable, null, null, PostSortType.CREATED_DESC);
-  }
-
-  @Transactional(readOnly = true)
-  public List<DesignBoardQuery.Preview> findPreviewList(Pageable pageable, String keyword,
-      TypeCode typeCode) {
-    return findPreviewList(pageable, keyword, typeCode, PostSortType.CREATED_DESC);
-  }
-
-  @Transactional(readOnly = true)
-  public List<DesignBoardQuery.Preview> findPreviewList(Pageable pageable, String keyword,
-      TypeCode typeCode, PostSortType sortType) {
+  public List<DesignBoardQuery.Preview> findPreviewList(Pageable pageable,
+      TypeCodeGroup typeCodeGroup, String keyword, TypeCode typeCode, PostSortType sortType) {
     PostSearchCondition condition = new PostSearchCondition()
+        .withTypeCodeGroup(typeCodeGroup)
         .withKeyword(keyword)
         .withTypeCode(typeCode);
     return designBoardRepositorySupport.findPreviewList(pageable, condition,
@@ -122,6 +112,32 @@ public class DesignBoardService {
   }
 
   /**
+   * 선택한 대분류의 활성 에셋 연결만 골라 에셋 ID 순서로 정렬한다.
+   *
+   * @param designBoards 비활성 에셋과 다른 대분류를 포함한 게시글의 전체 연결 목록
+   */
+  public List<DesignBoard> filterActiveGroupBoards(TypeCodeGroup typeCodeGroup,
+      List<DesignBoard> designBoards) {
+    return designBoards.stream()
+        .filter(board -> Boolean.TRUE.equals(board.getDesignComponent().getIsActive()))
+        .filter(board -> board.getComponentType().getTypeCode().getTypeCodeGroup()
+            == typeCodeGroup)
+        .sorted(Comparator.comparing(board -> board.getDesignComponent().getDesignComponentId()))
+        .toList();
+  }
+
+  /**
+   * 선택한 대분류의 활성 에셋 중 ID가 가장 작은 에셋의 파일명을 반환하고, 활성 에셋이 없으면 null을 반환한다.
+   */
+  public String resolveGroupPreviewImageName(TypeCodeGroup typeCodeGroup,
+      List<DesignBoard> designBoards) {
+    return filterActiveGroupBoards(typeCodeGroup, designBoards).stream()
+        .findFirst()
+        .map(board -> board.getDesignComponent().getFileName())
+        .orElse(null);
+  }
+
+  /**
    * 게시글의 활성 에셋 이미지를 zip 내부 경로({대분류}/{typeCode}_{이미지명}_{UUID}.{확장자})와 함께 조회한다.
    * 비활성 에셋과 파일명이 없는 에셋은 제외하며, 그룹이 null이면 전체 대분류를 대상으로 한다.
    * 같은 타입에 같은 이미지가 여러 개여도 UUID로 경로가 겹치지 않는다.
@@ -173,9 +189,10 @@ public class DesignBoardService {
   }
 
   @Transactional(readOnly = true)
-  public List<DesignBoardQuery.Detail> findDetailList(Pageable pageable, User client,
-      Post pinnedPost) {
-    PostSearchCondition condition = new PostSearchCondition();
+  public List<DesignBoardQuery.Detail> findDetailList(Pageable pageable,
+      TypeCodeGroup typeCodeGroup, User client, Post pinnedPost) {
+    PostSearchCondition condition = new PostSearchCondition()
+        .withTypeCodeGroup(typeCodeGroup);
     if (pinnedPost != null) {
       condition = condition
           .withPinnedPostIds(List.of(pinnedPost.getPostId()))

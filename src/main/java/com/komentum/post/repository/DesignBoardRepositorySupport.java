@@ -48,7 +48,6 @@ public class DesignBoardRepositorySupport {
                 post.postId,
                 post.title,
                 post.content,
-                post.previewImageName,
                 user.userEmail,
                 user.name,
                 post.createdAt,
@@ -83,6 +82,7 @@ public class DesignBoardRepositorySupport {
   /**
    * 활성 에셋이 있는 게시글을 게시글 ID로 묶은 뒤 상세 목록을 페이징한다.
    * 한 게시글의 활성 에셋·타입 연결 수가 페이지 행 수를 늘리지 않는다.
+   * 대분류 조건이 있으면 그 대분류의 활성 에셋이 있는 게시글만 대상으로 한다.
    */
   public List<DesignBoardQuery.Detail> findDesignBoardDetails(
       Pageable pageable,
@@ -96,6 +96,7 @@ public class DesignBoardRepositorySupport {
         searchMatched);
     return getDesignBoardDetailBaseQuery(client)
         .where(
+            PostPredicate.typeCodeGroupEq(QDesignBoard.designBoard, condition.getTypeCodeGroup()),
             PostPredicate.userPublicIdEq(post, condition.getAuthorPublicId())
         )
         .groupBy(post.postId)
@@ -126,6 +127,7 @@ public class DesignBoardRepositorySupport {
   /**
    * 활성 에셋이 있는 디자인 게시글 요약을 게시글 단위로 묶어 페이지 조회한다.
    * 복수 에셋·타입 매핑에도 게시글을 한 번만 반환하고 좋아요 수를 중복 집계하지 않는다.
+   * 대분류 조건이 있으면 그 대분류의 활성 에셋이 있는 게시글만 대상으로 한다.
    * 검색어와 타입 조건은 일치하는 게시글을 우선 정렬하는 데 사용한다.
    */
   public List<DesignBoardQuery.Preview> findPreviewList(Pageable pageable,
@@ -143,7 +145,6 @@ public class DesignBoardRepositorySupport {
             new QDesignBoardQuery_Preview(
                 post.postId,
                 post.title,
-                post.previewImageName,
                 user.userEmail,
                 post.createdAt,
                 preferCount
@@ -156,12 +157,12 @@ public class DesignBoardRepositorySupport {
         .leftJoin(prefer).on(prefer.post.eq(post))
         .where(
             designComponent.isActive.isTrue(),
+            PostPredicate.typeCodeGroupEq(designBoard, condition.getTypeCodeGroup()),
             PostPredicate.userPublicIdEq(post, condition.getAuthorPublicId())
         )
         .groupBy(
             post.postId,
             post.title,
-            post.previewImageName,
             user.userEmail,
             post.createdAt
         )

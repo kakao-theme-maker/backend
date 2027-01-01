@@ -5,6 +5,7 @@ import com.komentum.designcomponent.enums.TypeCodeGroup;
 import com.komentum.post.dto.DesignBoardDownloadDto;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import com.komentum.global.dto.CustomUserDetails;
 import com.komentum.post.dto.DesignBoardDto.DesignBoardCreateDto;
@@ -38,6 +39,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/design-boards")
@@ -47,21 +49,32 @@ public class DesignBoardController {
   private final DesignBoardManagementFacade designBoardManagementFacade;
 
   /**
-   * 활성 에셋이 있는 게시글의 미리보기를 게시글 단위로 페이지 조회한다.
+   * 선택한 대분류의 활성 에셋이 있는 게시글의 미리보기를 게시글 단위로 페이지 조회한다.
    * 같은 게시글에 에셋·타입 연결이 여러 개 있어도 한 번만 반환한다.
    */
   @GetMapping
   @Operation(
       summary = "현재 인증된 사용자가 디자인 에셋 게시글 목록을 조회힌다",
-      description = "게시글별로 활성 에셋의 타입을 노출하고, 활성 에셋이 없는 게시글은 목록에서 제외합니다. "
-          + "일부 에셋이 비활성인 게시글의 대표 이미지는 ID가 가장 작은 활성 에셋의 이미지로 대체합니다.",
+      description = "typeCodeGroup으로 고른 대분류의 활성 에셋이 있는 게시글만 조회합니다. "
+          + "groupAssets에는 그 대분류의 활성 에셋을 모두 ID 순서로 담으며, 프론트엔드에서 이 이미지들을 배치해 썸네일을 만듭니다. "
+          + "previewImageUrl은 groupAssets의 첫 번째 이미지입니다. "
+          + "componentTypes에는 대분류와 관계없이 게시글의 모든 활성 에셋 타입을 담습니다. "
+          + "keyword와 typeCode는 결과를 거르지 않고 일치하는 게시글을 앞에 정렬합니다.",
       parameters = {
           @Parameter(name = "page", in = ParameterIn.QUERY, description = "페이지 번호 (0부터 시작)",
               schema = @Schema(type = "integer", defaultValue = "0", minimum = "0")),
           @Parameter(name = "size", in = ParameterIn.QUERY, description = "페이지당 게시글 수",
               schema = @Schema(type = "integer", defaultValue = "20", minimum = "1"))
       })
+  @ApiResponses({
+      @ApiResponse(responseCode = "200", description = "디자인 게시글 목록 조회 성공"),
+      @ApiResponse(responseCode = "400",
+          description = "typeCodeGroup이 없거나 2개 이상이거나, 지원하지 않는 값을 요청한 경우")
+  })
   public ResponseEntity<List<DesignBoardPreviewDto>> findDesignBoards(
+      @Parameter(description = "조회할 대분류 (정확히 1개)", required = true,
+          schema = @Schema(implementation = TypeCodeGroup.class))
+      @RequestParam(value = "typeCodeGroup", required = false) List<TypeCodeGroup> typeCodeGroups,
       @Parameter(description = "게시글 제목/내용 검색어")
       @RequestParam(value = "keyword", required = false) String keyword,
       @Parameter(description = "component type code")
@@ -75,7 +88,8 @@ public class DesignBoardController {
       PostSortType sortType,
       @Parameter(hidden = true) @PageableDefault(size = 20) Pageable pageable) {
     return ResponseEntity.ok(
-        designBoardManagementFacade.findBoardPreviews(pageable, keyword, typeCode, sortType));
+        designBoardManagementFacade.findBoardPreviews(pageable,
+            requireSingleTypeCodeGroup(typeCodeGroups), keyword, typeCode, sortType));
   }
 
   /**
@@ -138,7 +152,7 @@ public class DesignBoardController {
   }
 
   /**
-   * 활성 에셋이 남은 디자인 게시글을 게시글 단위의 상세 페이지로 반환한다.
+   * 선택한 대분류의 활성 에셋이 있는 디자인 게시글을 게시글 단위의 상세 페이지로 반환한다.
    *
    * @param pinnedPostId 첫 페이지 최상단에 고정할 게시글 ID
    * @param userDetails 인증된 사용자 정보 (비인증 요청은 null)
@@ -147,27 +161,50 @@ public class DesignBoardController {
   @Operation(
       summary = "인증 여부와 관계없이 디자인 에셋 게시글 상세 목록을 조회한다",
       description = """
-          비활성 에셋의 이미지·타입을 제외하고, 활성 에셋이 없는 게시글은 목록에서 제외합니다.
-          일부 에셋이 비활성인 게시글의 대표 이미지는 ID가 가장 작은 활성 에셋의 이미지로 대체합니다.
+          typeCodeGroup으로 고른 대분류의 활성 에셋이 있는 게시글만 조회합니다.
+          previewImageUrl의 첫 번째 값은 선택한 대분류에서 ID가 가장 작은 활성 에셋의 이미지입니다. 목록 조회(/api/design-boards)의 previewImageUrl과 같습니다.
+          그 뒤에는 대분류와 관계없이 모든 활성 에셋의 이미지가 이어집니다. 대표 이미지로 사용된 에셋도 포함합니다.
+          componentTypes와 designComponentMappings에도 대분류와 관계없이 모든 활성 에셋의 정보를 담습니다.
 
           [동작 방식]
           - pinnedPostId가 있는 경우
-            - 활성 에셋이 남아 있는 경우 첫 페이지(page=0)에서 해당 게시글을 최상단에 고정한다.
+            - 해당 게시글에 선택한 대분류의 활성 에셋이 있으면 첫 페이지(page=0) 최상단에 고정하고, 없으면 노출하지 않는다.
             - pinnedPostId가 null이 아니라면, pinnedPost 작성자의 게시글만 조회한다.
             - pinnedPost는 page=0일 때만 게시된다.
           - pinnedPostId가 없는 경우
             - 일반적인 페이징 기반 조회로 동작한다.
           """)
+  @ApiResponses({
+      @ApiResponse(responseCode = "200", description = "디자인 게시글 상세 목록 조회 성공"),
+      @ApiResponse(responseCode = "400",
+          description = "typeCodeGroup이 없거나 2개 이상이거나, 지원하지 않는 값을 요청한 경우")
+  })
   public ResponseEntity<List<DesignBoardDetailDto>> findDesignBoardDetails(
+      @Parameter(description = "조회할 대분류 (정확히 1개)", required = true,
+          schema = @Schema(implementation = TypeCodeGroup.class))
+      @RequestParam(value = "typeCodeGroup", required = false) List<TypeCodeGroup> typeCodeGroups,
       @Parameter(description = "첫 번째 페이지 최상단에 고정할 게시글 ID")
       @RequestParam(value = "pinnedPostId", required = false) Long pinnedPostId,
       @PageableDefault(size = 20, sort = "createdAt") @ParameterObject Pageable pageable,
       @AuthenticationPrincipal CustomUserDetails userDetails
   ) {
     List<DesignBoardDetailDto> response = designBoardManagementFacade
-        .findBoardDetails(pageable, pinnedPostId,
+        .findBoardDetails(pageable, requireSingleTypeCodeGroup(typeCodeGroups), pinnedPostId,
             userDetails == null ? null : userDetails.getUsername());
     return ResponseEntity.ok(response);
+  }
+
+  /**
+   * 조회할 대분류가 정확히 하나인지 확인한다. 단일 enum 파라미터는 여러 값을 보내도 첫 번째 값만 사용하므로 목록으로 받아 검사한다.
+   *
+   * @throws ResponseStatusException 대분류가 없거나 비어 있거나 2개 이상인 경우 (400 Bad Request)
+   */
+  private TypeCodeGroup requireSingleTypeCodeGroup(List<TypeCodeGroup> typeCodeGroups) {
+    if (typeCodeGroups == null || typeCodeGroups.size() != 1 || typeCodeGroups.get(0) == null) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+          "exactly one typeCodeGroup is required");
+    }
+    return typeCodeGroups.get(0);
   }
 
   /**
@@ -199,7 +236,7 @@ public class DesignBoardController {
    */
   @PatchMapping(value = "/{postId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   @Operation(
-      summary = "현재 인증된 사용자가 자신이 소유한 ID=postId인 디자인 에셋 게시글을 수정한다",
+      summary = "작성자나 관리자가 ID=postId인 디자인 에셋 게시글을 수정한다",
       description = """
           현재 연결된 비활성 에셋은 유지할 수 있지만, 수정 결과에 활성 에셋이 하나 이상 있어야 합니다.
           비활성 에셋의 신규 연결이나 제거 후 재연결은 404를 반환합니다.
@@ -209,6 +246,7 @@ public class DesignBoardController {
   @ApiResponses({
       @ApiResponse(responseCode = "200", description = "디자인 게시글 수정 성공"),
       @ApiResponse(responseCode = "400", description = "매핑이 비어 있거나 중복되거나 지원하지 않는 타입 코드를 요청한 경우"),
+      @ApiResponse(responseCode = "403", description = "게시글 작성자나 관리자가 아닌 경우"),
       @ApiResponse(responseCode = "404", description = "게시글·요청 에셋·타입 엔티티가 없거나, 비활성 에셋을 새로 연결하거나, 수정 결과에 활성 에셋이 없는 경우")
   })
   public ResponseEntity<DesignBoardDetailDto> updateDesignBoard(

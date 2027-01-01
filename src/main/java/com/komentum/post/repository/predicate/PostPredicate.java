@@ -1,6 +1,7 @@
 package com.komentum.post.repository.predicate;
 
 import com.komentum.designcomponent.enums.TypeCode;
+import com.komentum.designcomponent.enums.TypeCodeGroup;
 import com.komentum.post.domain.QDesignBoard;
 import com.komentum.post.domain.QPost;
 import com.komentum.post.domain.enums.PostType;
@@ -56,5 +57,17 @@ public class PostPredicate {
             targetDesignBoard.componentType.typeCode.eq(typeCode)
         )
         .exists();
+  }
+
+  /**
+   * 게시글에 연결된 에셋의 타입이 요청한 대분류에 속하는지 확인하는 조건을 생성한다. 대분류가 없으면 조건을 생략한다.
+   * 활성 여부는 확인하지 않으므로, 활성 에셋만 찾으려면 같은 에셋의 isActive 조건도 함께 써야 한다.
+   */
+  public static BooleanExpression typeCodeGroupEq(QDesignBoard designBoard,
+      TypeCodeGroup typeCodeGroup) {
+    if (typeCodeGroup == null) {
+      return null;
+    }
+    return designBoard.componentType.typeCode.in(TypeCode.ofGroup(typeCodeGroup));
   }
 }

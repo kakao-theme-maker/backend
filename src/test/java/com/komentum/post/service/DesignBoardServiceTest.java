@@ -157,6 +157,24 @@ class DesignBoardServiceTest {
   }
 
   @Test
+  @DisplayName("선택한 대분류의 활성 에셋만 ID 순서로 고르고, 첫 번째 에셋의 파일을 대표 이미지로 사용한다")
+  void filterActiveGroupBoards_sortsActiveGroupAssetsById() {
+    DesignComponent inactive = DesignComponentFixture.designComponent(2, "inactive.png");
+    inactive.deactivate();
+    List<DesignBoard> boards = List.of(
+        board(4, "larger-id.png", TypeCode.TABBAR_STYLE_CHATS_NORMAL_ICON_IMAGE),
+        board(3, "expected.png", TypeCode.TABBAR_STYLE_FRIENDS_NORMAL_ICON_IMAGE),
+        board(inactive, TypeCode.TABBAR_STYLE_FRIENDS_NORMAL_ICON_IMAGE),
+        board(1, "other-group.png", TypeCode.TABBAR_STYLE_BACKGROUND_IMAGE));
+
+    assertThat(designBoardService.filterActiveGroupBoards(TypeCodeGroup.TABBAR_ICON, boards))
+        .extracting(board -> board.getDesignComponent().getDesignComponentId())
+        .containsExactly(3, 4);
+    assertThat(designBoardService.resolveGroupPreviewImageName(TypeCodeGroup.TABBAR_ICON, boards))
+        .isEqualTo("expected.png");
+  }
+
+  @Test
   @DisplayName("게시글 ID가 null이면 IllegalArgumentException이 발생한다")
   void findDownloadEntries_nullPostId_throwsIllegalArgument() {
     assertThatThrownBy(() -> designBoardService.findDownloadEntries(null, null))

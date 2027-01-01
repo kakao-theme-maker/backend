@@ -68,6 +68,20 @@ public class PostService {
   }
 
   /**
+   * 현재 사용자가 게시글을 수정할 수 있는지 확인한다.
+   * 권한이 없는 요청이 파일을 올리지 못하도록 업로드 전에 호출한다.
+   *
+   * @throws EntityNotFoundException postId에 해당하는 게시글 정보가 없는 경우
+   * @throws AccessDeniedException 현재 사용자가 게시글 작성자가 아니고, admin 계정이 아닌 경우
+   */
+  @Transactional(readOnly = true)
+  public void requireUpdatable(Long postId) {
+    if (!postPolicy.canUpdate(getPostByPostId(postId).getUser())) {
+      throw new AccessDeniedException("failed to update post : invalid user or role");
+    }
+  }
+
+  /**
    * 게시글 정보 수정
    *
    * @param postId    게시글 ID
